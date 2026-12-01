@@ -167,8 +167,8 @@ describe("DocumentArea search flow", () => {
         mockedSearch.mockResolvedValue([result]);
         render(<DocumentArea />);
 
-        // Before searching, the column shows the empty state.
-        expect(screen.getByText("No search results")).toBeInTheDocument();
+        // Before searching, the column shows no result card at all (#214).
+        expect(screen.queryByText("No search results")).not.toBeInTheDocument();
 
         //"act" means there will be updates to the DOM, so we need to wait for the next tick
         await act(async () => {
@@ -179,6 +179,41 @@ describe("DocumentArea search flow", () => {
         expect(screen.getByText("the hound of culann")).toBeInTheDocument();
         expect(screen.getByText("Result 1 / 1")).toBeInTheDocument();
         expect(mockedSearch).toHaveBeenCalledOnce();
+    });
+
+    // #214 — "No search results" says a search ran here and found nothing. A
+    // column no search has reached, or one Clear emptied, says nothing at all.
+    it("shows no result card in a column that has never been searched", () => {
+        render(<DocumentArea />);
+
+        expect(screen.queryByText("No search results")).not.toBeInTheDocument();
+        expect(screen.queryByText("Searching…")).not.toBeInTheDocument();
+        expect(screen.queryByText("Search failed")).not.toBeInTheDocument();
+    });
+
+    it("shows No search results once a search has come back empty", async () => {
+        mockedSearch.mockResolvedValue([]);
+        render(<DocumentArea />);
+
+        await act(async () => {
+            useSearchStore.getState().setQuery("morrigan");
+            await useSearchStore.getState().runSearch(1, "doc-1");
+        });
+
+        expect(screen.getByText("No search results")).toBeInTheDocument();
+    });
+
+    it("drops every result card once Clear empties the search", async () => {
+        mockedSearch.mockResolvedValue([]);
+        render(<DocumentArea />);
+        await act(async () => {
+            useSearchStore.getState().setQuery("morrigan");
+            await useSearchStore.getState().runSearch(1, "doc-1");
+        });
+
+        act(() => useSearchStore.getState().clearSearchResults());
+
+        expect(screen.queryByText("No search results")).not.toBeInTheDocument();
     });
 
     it("shows Searching… and hides ←/→ even when stale results exist", () => {

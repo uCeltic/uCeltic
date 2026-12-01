@@ -8,6 +8,7 @@ import {
 } from "../../store/documentStore";
 import AdvancedSearchPopover from "./AdvancedSearchPopover";
 import TagFilterButton from "./TagFilterButton";
+import ClearMenu from "./ClearMenu";
 import WorkPicker from "./WorkPicker";
 import ManuscriptPicker from "./ManuscriptPicker";
 import HamburgerMenu from "./HamburgerMenu";
@@ -21,7 +22,6 @@ import {
 import { FilePlusIcon, SearchIcon, SpinnerIcon } from "./icons";
 import { ADD_TEXT_TITLE } from "./localDocumentCopy";
 import { selectAnySearching, useSearchStore } from "../../store/searchStore";
-import { setQuerySourceHighlight } from "../../tei/highlight";
 import { useTourStore } from "../../store/tourStore";
 
 export default function ToolBar() {
@@ -38,6 +38,7 @@ export default function ToolBar() {
   const anySearching = useSearchStore(selectAnySearching);
   const setQuery = useSearchStore((s) => s.setQuery);
   const query = useSearchStore((s) => s.query);
+  const markQuerySource = useSearchStore((s) => s.markQuerySource);
   const visibleDocumentIds = useDocumentStore((s) => s.visibleDocumentIds);
   const startTour = useTourStore((s) => s.start);
 
@@ -116,6 +117,8 @@ export default function ToolBar() {
           className="w-full min-w-0 max-w-lg rounded-md border border-gray-300 bg-white px-3 py-2 text-sm
   text-gray-900 outline-none ring-0 placeholder:text-gray-400 focus:border-[#52524F] focus:ring-2
   focus:ring-[#52524F]/20 transition-all"
+          // Controlled, so Clear's "Clear search results" can empty it (#214).
+          value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         {/* advanced search parameters popover */}
@@ -137,7 +140,7 @@ export default function ToolBar() {
           // A typed query came from the search bar, not from text on screen, so
           // any mark an earlier selection search left behind now points at text
           // that has nothing to do with these results.
-          setQuerySourceHighlight(null);
+          markQuerySource(null);
           startSearchRun(
             getSearchableDocuments({ openDocuments, visibleDocumentIds }).map(
               (doc) => ({ docId: doc.content.id, clientDocId: doc.id }),
@@ -152,6 +155,8 @@ export default function ToolBar() {
         {anySearching ? <SpinnerIcon /> : <SearchIcon />}
         <span className={toolbarLabelLastToGo}>Search</span>
       </button>
+      {/* Takes back off the page what Search (and the Tag Filter) put on it */}
+      <ClearMenu />
       </div>
       {/* Manuscripts opener stays top-level; low-frequency controls live in the menu (#123) */}
       <div className="flex items-center gap-2">

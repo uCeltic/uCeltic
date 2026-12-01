@@ -380,3 +380,27 @@ describe("ToolBar Add Text and the shared column cap (#201)", () => {
         );
     });
 });
+
+// #214 — Clear sits directly right of Search, and emptying the search bar is
+// part of what its "Clear search results" item does.
+describe("ToolBar Clear", () => {
+    it("puts the Clear ▾ button directly right of Search", () => {
+        renderToolBar();
+        const search = screen.getByRole("button", { name: "Search" });
+        const clearWrapper = screen.getByRole("button", { name: "Clear" }).parentElement;
+        expect(search.nextElementSibling).toBe(clearWrapper);
+    });
+
+    it("shows the store's query in the search bar, so Clear can empty it", () => {
+        renderToolBar();
+        const input = screen.getByPlaceholderText("Search documents...") as HTMLInputElement;
+        expect(input.value).toBe("culann");
+
+        fireEvent.change(input, { target: { value: "culann hound" } });
+        expect(useSearchStore.getState().query).toBe("culann hound");
+
+        fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Clear search results" }));
+        expect(input.value).toBe("");
+    });
+});

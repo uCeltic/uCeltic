@@ -1,7 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import { getSearchableDocuments, useDocumentStore } from "../../store/documentStore";
 import { selectAnySearching, useSearchStore } from "../../store/searchStore";
-import { setQuerySourceHighlight } from "../../tei/highlight";
 import { readTEISelection, type TEISelection } from "../../tei/selection";
 import { toggleOnBtn } from "./buttonStyles";
 
@@ -27,6 +26,7 @@ export default function SelectionSearchButton() {
   const [pending, setPending] = useState<TEISelection | null>(null);
   // One selection search is one search run across every column it covers (#186).
   const startSearchRun = useSearchStore((s) => s.startSearchRun);
+  const markQuerySource = useSearchStore((s) => s.markQuerySource);
   const openDocuments = useDocumentStore((s) => s.openDocuments);
   const visibleDocumentIds = useDocumentStore((s) => s.visibleDocumentIds);
   const [, reposition] = useReducer((n: number) => n + 1, 0);
@@ -100,7 +100,7 @@ export default function SelectionSearchButton() {
     // so without this the two would sit on the same text with the native one
     // painted on top, and the mark would only surface later, out of context.
     // `pending.range` is a snapshot, so clearing the selection cannot move it.
-    setQuerySourceHighlight(pending.range);
+    markQuerySource(pending.range);
     window.getSelection()?.removeAllRanges();
     setPending(null);
   }

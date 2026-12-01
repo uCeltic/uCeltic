@@ -5,6 +5,7 @@ import { logEvent } from "../api/log";
 import { searchDocument } from "../api/search";
 import { captureSearchRun } from "../history/captureSearchRun";
 import { toWireParams, type SearchParams } from "../api/searchParams";
+import { setQuerySourceHighlight } from "../tei/highlight";
 
 function logParamChange(param: string, from: number, to: number): void {
   if (to === from) return;
@@ -155,6 +156,11 @@ interface SearchStore extends SearchParams {
 
   nextResult: (documentId: DocumentId) => void;
   prevResult: (documentId: DocumentId) => void;
+
+  //whether the text a selection search was taken from is marked on screen
+  querySourceMarked: boolean;
+  markQuerySource: (range: Range | null) => void;
+  clearSearchResults: () => void;
 }
 
 
@@ -173,6 +179,7 @@ export const useSearchStore = create<SearchStore>((set, get) => ({
   lastAttemptByDocument: {},
   lastSearchRun: null,
   searchRunCount: 0,
+  querySourceMarked: false,
 
   /**
    * Run one user-initiated search across the given columns, and resolve with it
@@ -371,6 +378,48 @@ export const useSearchStore = create<SearchStore>((set, get) => ({
       query,
     }),
 
+  // Mark (or, given null, unmark) the text a selection search took its query
+  // from (ADR-0008). Kept here rather than painted straight from the controls so
+  // that Clear can tell whether there is a mark to remove: the highlight
+  // registry is not something React re-renders on.
+  markQuerySource: (range) =>
+    set({ querySourceMarked: setQuerySourceHighlight(range) }),
+
+  // Clear's "Clear search results" (#214): take away everything the last search left
+  // on the page — every column's results, a failed column's Retry, the mark on
+  // a selection search's source text, and the words in the search bar — so
+  // every column is back to never searched, not to "No search results".
+  //
+  // The search parameters, `lastSearchRun` and Search History are not results
+  // on the page, so they stay. Bumping each cleared column's generation is
+  // belt and braces: Clear is unavailable while a search runs, but a response
+  // that did arrive late would otherwise refill a column just emptied.
+  clearSearchResults: () => {
+    setQuerySourceHighlight(null);
+    set((state) => {
+      const cleared = new Set([
+        ...Object.keys(state.resultsByDocument),
+        ...Object.keys(state.searchErrorByDocument),
+        ...Object.keys(state.isSearchingByDocument),
+        ...Object.keys(state.lastAttemptByDocument),
+      ]);
+      const searchGenerationByDocument = { ...state.searchGenerationByDocument };
+      for (const id of cleared) {
+        searchGenerationByDocument[id] = (searchGenerationByDocument[id] ?? 0) + 1;
+      }
+      return {
+        query: "",
+        resultsByDocument: {},
+        activeResultIndexByDocument: {},
+        searchErrorByDocument: {},
+        isSearchingByDocument: {},
+        lastAttemptByDocument: {},
+        searchGenerationByDocument,
+        querySourceMarked: false,
+      };
+    });
+  },
+
   setResultsByDocument: (results) =>
     set({
       resultsByDocument: results,
@@ -493,3 +542,13 @@ export const useSearchStore = create<SearchStore>((set, get) => ({
 // of the per-document loading state stays the store's business.
 export const selectAnySearching = (state: SearchStore): boolean =>
   Object.values(state.isSearchingByDocument).some(Boolean);
+
+// Does Clear's "Clear search results" item have anything to remove? A column showing a
+// result card — "No search results" included, since that is a search's answer —
+// a column offering Retry, a marked source text, or words in the search bar,
+// searched or not (#214).
+export const selectSearchResultsClearable = (state: SearchStore): boolean =>
+  state.query !== "" ||
+  state.querySourceMarked ||
+  Object.keys(state.resultsByDocument).length > 0 ||
+  Object.values(state.searchErrorByDocument).some(Boolean);
