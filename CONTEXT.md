@@ -166,6 +166,37 @@
   Error Report (different audiences, different stores); "upload" (nothing leaves
   the snapshot's own frozen text).
 
+  ### Clear
+
+  The toolbar's way back to a page with no marks on it: one menu of three items,
+  each acting the moment it is chosen, with no confirm — everything it removes
+  comes back by searching or following again.
+
+  - **Clear search results** — removes what the last search left on the page: every
+    column's results, a failed column's Retry, the mark on the text a selection
+    search was taken from, and the words in the search bar. Every column returns
+    to **never searched**.
+  - **Clear tags** — drops the **Tag Filter**'s selection; the toolbar reads
+    "All Tags" again.
+  - **Clear both** — both at once.
+
+  **Never searched is not "No search results".** "No search results" says a
+  search ran in this column and found nothing. A cleared column says nothing at
+  all, exactly as before the visit's first search. Until Clear existed the
+  workspace could not get back to that state, so the two never needed telling
+  apart.
+
+  **What Clear leaves alone:** the four search parameters, **Search History** (a
+  snapshot, ADR-0024), the open **Columns** and where each is scrolled to, and the
+  selected **Work**.
+
+  An item is offered only when it has something to remove — words typed in the
+  search bar count, even before they are searched. While a **Search Run** is still
+  settling, the whole menu is unavailable.
+
+  _Avoid_: reset (suggests the parameters and layout go too), dismiss, "clear
+  highlights" (Clear removes the results themselves, not only their colour).
+
   ### Behavior Event
 
   A single, semantically meaningful user action, recorded for the behavior-logging

@@ -7,8 +7,8 @@
  * (ADR-0020).
  *
  * Wide (≥ xl, 1280px)      → every toolbar control shows its text label.
- * Below xl                 → Manuscripts, Add Text and Advanced go icon-only: their
- *                            labels repeat their glyph.
+ * Below xl                 → Manuscripts, Add Text, Advanced and Clear go icon-only:
+ *                            their labels repeat their glyph.
  * Narrower still (< lg)     → Tags, Works and Search follow — the Tag Filter and Works
  *                            labels name the *selected* entity and work, so they are
  *                            the last thing the bar gives up.
