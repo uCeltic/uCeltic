@@ -117,3 +117,13 @@ export function BookIcon({ className }: IconProps) {
     </Svg>
   );
 }
+
+// Clear — a ✕, for taking the marks off the page (#214).
+export function XIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </Svg>
+  );
+}

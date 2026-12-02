@@ -42,7 +42,7 @@ export const dropdownTriggerOpen = `${toolbarBtnBase} border border-[#52524F] bg
  * Stage one, hidden below `xl` (1280px): the label repeats what the icon and the
  * button's own state already say. Add Text beside a file-plus glyph;
  * "Manuscripts ▾" beside a book glyph, next to the Works opener's own ▾;
- * "Advanced" beside sliders.
+ * "Advanced" beside sliders; "Clear ▾" beside a ✕.
  */
 export const toolbarLabelFirstToGo = "hidden xl:inline";
 

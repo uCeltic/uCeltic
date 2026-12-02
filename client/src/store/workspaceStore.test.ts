@@ -194,3 +194,29 @@ describe("workspaceStore analytics", () => {
         expect(useWorkspaceStore.getState().entityIndexByDocument).toEqual({});
     });
 });
+// #214 — Clear's "Clear tags" item. The reader is cleaning the page, not
+// choosing an entity, so nothing is logged (Clear logs no Behavior Event).
+describe("workspaceStore.stopFollowing", () => {
+    it("drops the followed entity and every column's place in it, and leaves the Work alone", () => {
+        useWorkspaceStore.setState({
+            selectedWorkId: 7,
+            selectedEntityId: "F64",
+            entityIndexByDocument: { "doc-a": 3 },
+        });
+
+        useWorkspaceStore.getState().stopFollowing();
+
+        const state = useWorkspaceStore.getState();
+        expect(state.selectedEntityId).toBeNull();
+        expect(state.entityIndexByDocument).toEqual({});
+        expect(state.selectedWorkId).toBe(7);
+    });
+
+    it("logs no Behavior Event", () => {
+        useWorkspaceStore.setState({ selectedEntityId: "F64" });
+
+        useWorkspaceStore.getState().stopFollowing();
+
+        expect(mockedLogEvent).not.toHaveBeenCalled();
+    });
+});

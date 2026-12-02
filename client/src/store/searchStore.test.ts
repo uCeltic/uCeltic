@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useSearchStore } from "./searchStore";
+import { selectSearchResultsClearable, useSearchStore } from "./searchStore";
 import { searchDocument } from "../api/search";
 import { logEvent } from "../api/log";
 import type { SearchResult } from "../types/search";
@@ -46,6 +46,7 @@ beforeEach(() => {
     lastAttemptByDocument: {},
     lastSearchRun: null,
     searchRunCount: 0,
+    querySourceMarked: false,
   });
 });
 
@@ -864,5 +865,113 @@ describe("searchStore Search History capture", () => {
 
     expect(mockedCapture).toHaveBeenCalledOnce();
     expect(mockedCapture.mock.calls[0][0]?.query).toBe("second");
+  });
+});
+
+// #214 — Clear's "Clear search results" item: everything the last search left on the
+// page goes, and every column is back to never searched.
+describe("searchStore.clearSearchResults", () => {
+  it("returns every column to never searched and empties the search bar", async () => {
+    mockedSearch.mockResolvedValueOnce([sampleResult]).mockRejectedValueOnce(new Error("down"));
+    useSearchStore.getState().setQuery("hound");
+    await useSearchStore.getState().runSearch(1, "doc-tei-1");
+    await useSearchStore.getState().runSearch(2, "doc-tei-2");
+    useSearchStore.getState().nextResult("doc-tei-1");
+
+    useSearchStore.getState().clearSearchResults();
+
+    const state = useSearchStore.getState();
+    expect(state.query).toBe("");
+    expect(state.resultsByDocument).toEqual({});
+    expect(state.activeResultIndexByDocument).toEqual({});
+    expect(state.searchErrorByDocument).toEqual({});
+    expect(state.lastAttemptByDocument).toEqual({});
+  });
+
+  it("leaves the four search parameters alone", () => {
+    useSearchStore.setState({ matchLength: 90, precision: 3, dissimilarityScore: 0.2, topK: 4 });
+
+    useSearchStore.getState().clearSearchResults();
+
+    const { matchLength, precision, dissimilarityScore, topK } = useSearchStore.getState();
+    expect({ matchLength, precision, dissimilarityScore, topK }).toEqual({
+      matchLength: 90,
+      precision: 3,
+      dissimilarityScore: 0.2,
+      topK: 4,
+    });
+  });
+
+  it("removes the mark on the text a selection search was taken from", () => {
+    const source = document.createElement("p");
+    source.textContent = "the hound of culann";
+    document.body.appendChild(source);
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    useSearchStore.getState().markQuerySource(range);
+
+    useSearchStore.getState().clearSearchResults();
+
+    expect(CSS.highlights.get("query-source")?.size ?? 0).toBe(0);
+    expect(useSearchStore.getState().querySourceMarked).toBe(false);
+    source.remove();
+  });
+
+  it("logs no Behavior Event", async () => {
+    mockedSearch.mockResolvedValue([sampleResult]);
+    useSearchStore.getState().setQuery("hound");
+    await useSearchStore.getState().runSearch(1, "doc-tei-1");
+    mockedLogEvent.mockReset();
+
+    useSearchStore.getState().clearSearchResults();
+
+    expect(mockedLogEvent).not.toHaveBeenCalled();
+  });
+});
+
+// Whether Clear's "Clear search results" item has anything to remove.
+describe("selectSearchResultsClearable", () => {
+  const clearable = () => selectSearchResultsClearable(useSearchStore.getState());
+
+  it("is false on a page no search has touched", () => {
+    expect(clearable()).toBe(false);
+  });
+
+  it("is true while the search bar holds text, even before it is searched", () => {
+    useSearchStore.getState().setQuery("hound");
+    expect(clearable()).toBe(true);
+  });
+
+  it("is true while a column shows a result card, including No search results", () => {
+    useSearchStore.setState({ resultsByDocument: { "doc-tei-1": [] } });
+    expect(clearable()).toBe(true);
+  });
+
+  it("is true while a column offers a Retry", () => {
+    useSearchStore.setState({ searchErrorByDocument: { "doc-tei-1": true } });
+    expect(clearable()).toBe(true);
+  });
+
+  it("is true while a selection search's source text is marked", () => {
+    const source = document.createElement("p");
+    source.textContent = "culann";
+    document.body.appendChild(source);
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    useSearchStore.getState().markQuerySource(range);
+
+    expect(clearable()).toBe(true);
+    useSearchStore.getState().markQuerySource(null);
+    source.remove();
+  });
+
+  it("is false again once the results are cleared", async () => {
+    mockedSearch.mockResolvedValue([sampleResult]);
+    useSearchStore.getState().setQuery("hound");
+    await useSearchStore.getState().runSearch(1, "doc-tei-1");
+
+    useSearchStore.getState().clearSearchResults();
+
+    expect(clearable()).toBe(false);
   });
 });

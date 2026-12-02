@@ -60,6 +60,9 @@ interface SortableDocumentColumnProps {
   index: number;
   totalCount: number;
   docResults: SearchResult[];
+  /** Whether a search has reached this column since it last stood empty —
+   *  never searched, or emptied by Clear (#214). */
+  searched: boolean;
   isSearching: boolean;
   hasError: boolean;
   activeIndex: number;
@@ -370,6 +373,7 @@ function SortableDocumentColumn({
   index,
   totalCount,
   docResults,
+  searched,
   isSearching,
   hasError,
   activeIndex,
@@ -452,8 +456,11 @@ function SortableDocumentColumn({
             column was never asked: "No search results" reads as *we looked and
             your file does not contain it*. It gets no slot at all, the way a
             document with no Name Index gets no entity card (#164, #175); the
-            header's chip is what says why, once, for as long as it is open. */}
-        {searchable && (isSearching ? (
+            header's chip is what says why, once, for as long as it is open.
+            A column no search has reached — or one Clear emptied — gets no
+            slot either, for the same reason: "No search results" is the answer
+            to a search, and there has not been one here (#214). */}
+        {searchable && searched && (isSearching ? (
           <div className="border-b border-gray-200 px-3 py-2 text-xs text-gray-400">
             Searching…
           </div>
@@ -894,6 +901,15 @@ export default function DocumentArea() {
                 index={index}
                 totalCount={columns.length}
                 docResults={docResults}
+                // A key in `resultsByDocument` — `[]` included — is a search's
+                // answer for this column; a column never searched, or cleared,
+                // has none. Searching and failing count too, whatever else the
+                // store happens to hold for the column at that moment.
+                searched={
+                  doc.id in resultsByDocument ||
+                  isSearching ||
+                  (searchErrorByDocument[doc.id] ?? false)
+                }
                 isSearching={isSearching}
                 hasError={searchErrorByDocument[doc.id] ?? false}
                 activeIndex={activeIndex}

@@ -46,6 +46,9 @@ interface WorkspaceStore {
   // for a second selection to mean. `null` is "not following anyone".
   selectedEntityId: string | null;
   setSelectedEntityId: (id: string | null) => void;
+  // Clear's "Clear tags" (#214): the same "not following anyone" as
+  // deselecting in the menu, but unlogged — Clear records no Behavior Event.
+  stopFollowing: () => void;
 
   // Which occurrence of that entity each column is sitting on. Per document,
   // because the three manuscripts share the entity but not its 12 / 111 / 72
@@ -93,6 +96,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     // belonged to somebody else.
     set({ selectedEntityId: id, entityIndexByDocument: {} });
   },
+
+  stopFollowing: () => set({ selectedEntityId: null, entityIndexByDocument: {} }),
 
   nextEntityOccurrence: (documentId, total) =>
     set((state) => {

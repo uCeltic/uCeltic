@@ -104,12 +104,16 @@ export function rebuildHighlights(columns: HighlightColumn[]): void {
  * ranges inside it onto the parent it was removed from (DOM spec), so a stale
  * range arrives here empty rather than throwing. Refusing it keeps the registry
  * honest about what is actually on screen.
+ *
+ * Returns whether a mark is now painted, so the one caller that has to know —
+ * the search store, which Clear asks — need not read the registry back.
  */
-export function setQuerySourceHighlight(range: Range | null): void {
+export function setQuerySourceHighlight(range: Range | null): boolean {
   const sourceHL = getHighlight("query-source");
   sourceHL?.clear();
-  if (!sourceHL || !range || range.collapsed) return;
+  if (!sourceHL || !range || range.collapsed) return false;
   sourceHL.add(range);
+  return true;
 }
 // One visible TEI column's Tag Filter state: which entity the workspace is
 // following (the same id in every column — the manuscripts group their names
