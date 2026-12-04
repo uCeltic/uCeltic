@@ -12,6 +12,7 @@ import { useSearchStore } from "../../store/searchStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { COLUMN_MIN_WIDTH_PX } from "../responsive";
 import { PAGE_JUMP_FLASH_MS } from "../pageJump";
+import { HOVER_TIP_DELAY_MS } from "../../components/useHoverTip";
 import { searchDocument } from "../../api/search";
 import type { SearchResult } from "../../types/search";
 import type { Document } from "../../types/document";
@@ -1321,6 +1322,106 @@ describe("Page Jump (#198)", () => {
 
         expect(pane("doc-near").scrollTop).toBe(100);
         expect(pane("doc-twice").scrollTop).toBe(300);
+    });
+
+    // #218 — the locator says it is a control in a hover tip, which lives
+    // outside the column so neither the column's edges nor the strip's sideways
+    // scroll can clip it.
+    describe("hover tip (#218)", () => {
+        const hoverTip = () => document.querySelector<HTMLElement>("[data-hover-tip]");
+
+        function hover(el: HTMLElement) {
+            fireEvent.pointerEnter(el);
+            act(() => vi.advanceTimersByTime(HOVER_TIP_DELAY_MS));
+        }
+
+        it("shows over the column, outside it, and goes when the column scrolls", () => {
+            vi.useFakeTimers();
+            try {
+                openColumns(laud, lis);
+                hover(locator("doc-lis", "Stokes_p.70"));
+
+                expect(hoverTip()).toHaveTextContent("Stokes_p.70");
+                expect(hoverTip()).toHaveTextContent("Click to line up the other columns");
+                expect(columnEl("doc-lis")).not.toContainElement(hoverTip());
+
+                fireEvent.scroll(pane("doc-lis"));
+                expect(hoverTip()).toBeNull();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("goes on mouse down, and the click still jumps", () => {
+            vi.useFakeTimers();
+            try {
+                openColumns(laud, lis);
+                pane("doc-laud").scrollTop = 0;
+                placeAt(locator("doc-lis", "Stokes_p.70"), 300);
+                placeAt(locator("doc-laud", "Stokes_p.70"), 900);
+                const clicked = locator("doc-lis", "Stokes_p.70");
+                hover(clicked);
+
+                fireEvent.pointerDown(clicked);
+                expect(hoverTip()).toBeNull();
+                fireEvent.click(clicked);
+                expect(pane("doc-laud").scrollTop).toBe(600);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("leaves the search hits either side of the locator highlighting exactly their own words", () => {
+            // `ante <pb Stokes_p.70/> post`, both words in the <p> (anchor 1).
+            // Highlighting counts a word's characters against the text nodes
+            // whose parent is that <p>, so a single character of the tip landing
+            // in the pane would shift `post` and paint the wrong letters.
+            const word = (text: string, idx: number): TEINode => ({
+                type: "text",
+                segments: [{ kind: "word", text, idx }],
+            });
+            const beside: TEIDoc = {
+                ...twoWordTei(30, "ante", "post"),
+                parsed_json: {
+                    tag: "body",
+                    children: [
+                        {
+                            tag: "p",
+                            children: [
+                                { type: "text", segments: [{ kind: "word", text: "ante", idx: 0 }, { kind: "sep", text: " " }] },
+                                { tag: "pb", attrs: { id: "Stokes_p.70" } },
+                                word("post", 1),
+                            ],
+                        },
+                    ],
+                },
+                anchors: [{ id: 1, tag: "p", word_char_offsets: [[0, 0, 4], [1, 5, 9]] }],
+            };
+            const active = () =>
+                [...(CSS.highlights.get("search-match-active") ?? [])].map((r) => r.toString());
+
+            vi.useFakeTimers();
+            try {
+                openColumns({ id: "doc-beside", title: "Beside", format: "tei", content: beside });
+                hover(locator("doc-beside", "Stokes_p.70"));
+                expect(hoverTip()).not.toBeNull();
+
+                act(() => {
+                    useSearchStore.setState({
+                        resultsByDocument: { "doc-beside": [span(0, 1), span(1, 2)] },
+                        activeResultIndexByDocument: { "doc-beside": 0 },
+                    });
+                });
+                expect(active()).toEqual(["ante"]);
+
+                act(() => {
+                    useSearchStore.setState({ activeResultIndexByDocument: { "doc-beside": 1 } });
+                });
+                expect(active()).toEqual(["post"]);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
     });
 
     it("flashes the found locator in each column that jumped, briefly", () => {

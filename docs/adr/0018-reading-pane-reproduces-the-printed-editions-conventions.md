@@ -227,3 +227,12 @@ is now the control for a **Page Jump** (CONTEXT.md), and the tooltip's job is to
 say what a click does. The two systems are still told apart: by the tinted box,
 as section 4 already relies on, and by the tooltip itself, since only a print-
 edition locator offers a jump. The manuscript locator's tooltip is unchanged.
+
+**The tooltip is a hover tip (#218, 2026-12-04).** It still names what a click
+does; only how it is shown changed. The browser's native `title` appeared after
+about a second and could not be styled, so readers never learned the locator was
+a control. The print-edition locator now carries no `title` and shows a hover tip
+after about 0.1 s, on hover or keyboard focus: `Stokes_p.70` in bold, then
+`Click to line up the other columns`. The tip is portalled out of the reading
+pane, so it adds no text that search offsets could count. The manuscript locator
+is not a control and keeps its native `title`.
