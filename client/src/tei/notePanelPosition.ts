@@ -7,6 +7,9 @@
  * the part with the edge cases: a marker at the bottom of the screen, a marker
  * against the right edge, a window narrower than the panel.
  */
+import { clamp, GAP_PX, MARGIN_PX, type Size } from "../components/viewportFit";
+
+export { MARGIN_PX };
 
 /** The part of a marker's `DOMRect` the placement actually reads. */
 export interface MarkerRect {
@@ -15,10 +18,7 @@ export interface MarkerRect {
   bottom: number;
 }
 
-export interface Viewport {
-  width: number;
-  height: number;
-}
+export type Viewport = Size;
 
 /**
  * A `position: fixed` box, in the form the style attribute wants it.
@@ -45,9 +45,6 @@ export interface NotePanelPlacement {
  */
 export const PANEL_WIDTH_PX = 288;
 
-/** How close to the viewport's edge the panel may come. */
-export const MARGIN_PX = 8;
-
 /**
  * The least height the panel is ever given.
  *
@@ -56,9 +53,6 @@ export const MARGIN_PX = 8;
  * all, whereas a short scrolling one still shows the note.
  */
 export const MIN_HEIGHT_PX = 48;
-
-/** The gap between the marker and the panel — the pointer crosses this. */
-const GAP_PX = 6;
 
 export function placeNotePanel(
   marker: MarkerRect,
@@ -71,6 +65,7 @@ export function placeNotePanel(
   // panel is floating chrome and it is only up while the pointer is on it.
   const left = clamp(marker.left, MARGIN_PX, viewport.width - width - MARGIN_PX);
 
+  // GAP_PX is the gap the pointer crosses between the marker and the panel.
   const roomAbove = marker.top - GAP_PX - MARGIN_PX;
   const roomBelow = viewport.height - marker.bottom - GAP_PX - MARGIN_PX;
 
@@ -83,8 +78,4 @@ export function placeNotePanel(
   return roomAbove >= roomBelow
     ? { left, width, maxHeight: room, bottom: viewport.height - marker.top + GAP_PX }
     : { left, width, maxHeight: room, top: marker.bottom + GAP_PX };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(value, max));
 }
