@@ -29,6 +29,7 @@ import { COLUMN_MIN_WIDTH_PX } from "../responsive";
 import { MANUSCRIPTS, type ManuscriptConfig } from "../manuscripts";
 import ManuscriptViewer from "./ManuscriptViewer";
 import { pageJumpFrom, pageJumpNotices, type PageJumpOutcome } from "../pageJump";
+import OverviewRail from "./OverviewRail";
 // Drag to arrange the Columns, from @dnd-kit.
 import {
   DndContext, //   All Columns are managed here
@@ -408,6 +409,10 @@ function SortableDocumentColumn({
   // Which Work this column is a Version of, for a Page Jump to find the others.
   // A Local Document and a TEI document no one has assigned a Work carry none.
   const workId = doc.format === "tei" ? doc.content.work?.id : undefined;
+  // The pane that scrolls the text, and the text in it: the Overview Rail
+  // marks the one's scrollbar with the pages of Stokes in the other (#221).
+  const paneRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
   // Page Jump from wherever an event landed, and hand on what it had to say.
   // Says whether there was a locator there, so a key handler knows the key was
   // this control's to take.
@@ -552,42 +557,54 @@ function SortableDocumentColumn({
         {/* document text content */}
         {/* data-tour: the tour's "select a passage" step rings this pane, and
             its gate counts a selection only if both ends land inside one (#178). */}
-        {/* data-column-text-pane: what a Page Jump scrolls (#198). */}
-        <div
-          className="min-h-0 flex-1 overflow-auto p-4"
-          data-tour="column-text"
-          data-column-text-pane
-        >
-          {/* if the document is a TEI document, hand it to the TEIRenderer, let it render the tei document. */}
-          {doc.format === "tei" ? (
-            // data-tei-content marks the searchable rendered text: select-to-search
-            // only offers itself for selections landing inside one of these.
-            //
-            // A Print-Edition Locator is the control for a Page Jump. The click
-            // is caught here rather than on the locator, because it is the
-            // column that knows its Work and its neighbours (#198).
-            <div
-              data-tei-content
-              className="leading-6 text-gray-800"
-              style={{ fontSize }}
-              onClick={(event) => jumpFrom(event.target)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                // Space would otherwise scroll the pane out from under the jump.
-                if (jumpFrom(event.target)) event.preventDefault();
-              }}
-            >
-              <TEIErrorBoundary>
-                <TEIRenderer node={(doc.content as TEIDoc).parsed_json} />
-              </TEIErrorBoundary>
-            </div>
-          ) : (
-            <pre
-              className="whitespace-pre-wrap break-words leading-6 text-gray-800"
-              style={{ fontSize }}
-            >
-              {doc.content as string}
-            </pre>
+        {/* `relative`: the Overview Rail is laid over the right edge of the
+            pane this box holds, where the pane's scrollbar is (#221). */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* data-column-text-pane: what a Page Jump scrolls (#198). Its right
+              padding (16 px) is wider than the Overview Rail's least width
+              (RAIL_MIN_WIDTH_PX, the thumb a macOS overlay scrollbar draws over
+              the pane without reporting a width), so no text sits under a line. */}
+          <div
+            ref={paneRef}
+            className="min-h-0 flex-1 overflow-auto p-4"
+            data-tour="column-text"
+            data-column-text-pane
+          >
+            {/* if the document is a TEI document, hand it to the TEIRenderer, let it render the tei document. */}
+            {doc.format === "tei" ? (
+              // data-tei-content marks the searchable rendered text: select-to-search
+              // only offers itself for selections landing inside one of these.
+              //
+              // A Print-Edition Locator is the control for a Page Jump. The click
+              // is caught here rather than on the locator, because it is the
+              // column that knows its Work and its neighbours (#198).
+              <div
+                ref={textRef}
+                data-tei-content
+                className="leading-6 text-gray-800"
+                style={{ fontSize }}
+                onClick={(event) => jumpFrom(event.target)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  // Space would otherwise scroll the pane out from under the jump.
+                  if (jumpFrom(event.target)) event.preventDefault();
+                }}
+              >
+                <TEIErrorBoundary>
+                  <TEIRenderer node={(doc.content as TEIDoc).parsed_json} />
+                </TEIErrorBoundary>
+              </div>
+            ) : (
+              <pre
+                className="whitespace-pre-wrap break-words leading-6 text-gray-800"
+                style={{ fontSize }}
+              >
+                {doc.content as string}
+              </pre>
+            )}
+          </div>
+          {doc.format === "tei" && (
+            <OverviewRail paneRef={paneRef} contentRef={textRef} content={doc.content} />
           )}
         </div>
       </div>
