@@ -19,7 +19,7 @@
  */
 
 /** A Print-Edition Locator: a `pb` that carries an `xml:id` (digitizedText.tsx). */
-const PRINT_EDITION_LOCATOR_SELECTOR = '[data-tei-tag="pb"][data-tei-id]';
+export const PRINT_EDITION_LOCATOR_SELECTOR = '[data-tei-tag="pb"][data-tei-id]';
 
 /** How long a found locator stays flashed, so the eye can find it. */
 export const PAGE_JUMP_FLASH_MS = 1500;
@@ -97,7 +97,7 @@ export function pageJump(clicked: HTMLElement): PageJumpOutcome | null {
     // The pane's own scroll, never scrollIntoView: that would also scroll the
     // strip sideways to bring the column into view, and the strip stays put.
     pane.scrollTop += target.getBoundingClientRect().top - clickedTop;
-    flash(target);
+    flashLocator(target);
     outcome.jumped.push(otherId);
   }
   return outcome;
@@ -123,7 +123,11 @@ export function pageJumpNotices(outcome: PageJumpOutcome): Record<string, string
   return notices;
 }
 
-function flash(el: HTMLElement): void {
+/**
+ * Flash a locator a jump has just brought into view, so the eye can find it.
+ * Used by a Page Jump and by a click on the Overview Rail (#221).
+ */
+export function flashLocator(el: HTMLElement): void {
   const pending = flashTimers.get(el);
   if (pending !== undefined) clearTimeout(pending);
   // Off and on again across a reflow, so a second jump to a locator that is

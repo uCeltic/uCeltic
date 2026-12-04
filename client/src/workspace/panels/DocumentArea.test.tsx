@@ -1584,4 +1584,152 @@ describe("Page Jump (#198)", () => {
             expect(inColumn("doc-g126").queryByRole("status")).not.toBeInTheDocument();
         });
     });
+
+    // #221 — a short line on the column's scrollbar for every page of Stokes,
+    // at its place in the whole column.
+    describe("Overview Rail (#221)", () => {
+        // jsdom lays nothing out and never calls a ResizeObserver. The rail
+        // measures whenever one fires; `relayout` fires them all, the way a
+        // font size change or a column resize would.
+        let observers: Array<() => void> = [];
+        const RealResizeObserver = globalThis.ResizeObserver;
+        beforeEach(() => {
+            observers = [];
+            globalThis.ResizeObserver = class {
+                private readonly fire: () => void;
+                constructor(callback: ResizeObserverCallback) {
+                    this.fire = () => callback([], this as unknown as ResizeObserver);
+                }
+                observe() {
+                    observers.push(this.fire);
+                }
+                unobserve() {}
+                disconnect() {
+                    observers = observers.filter((fire) => fire !== this.fire);
+                }
+            } as unknown as typeof ResizeObserver;
+            return () => {
+                globalThis.ResizeObserver = RealResizeObserver;
+            };
+        });
+        const relayout = () => act(() => observers.forEach((fire) => fire()));
+
+        // A column whose text is `scrollHeight` tall in a pane `clientHeight` tall.
+        function sizePane(id: string, scrollHeight: number, clientHeight: number) {
+            Object.defineProperty(pane(id), "scrollHeight", { configurable: true, value: scrollHeight });
+            Object.defineProperty(pane(id), "clientHeight", { configurable: true, value: clientHeight });
+        }
+        const marks = (id: string) =>
+            [...columnEl(id).querySelectorAll<HTMLElement>("[data-rail-mark]")];
+        // Where each line is drawn on the track: its own `top`.
+        const markTops = (id: string) => marks(id).map((m) => m.style.top);
+
+        it("draws one line per page of Stokes, at its place in the whole column", () => {
+            const three = column(
+                "doc-three",
+                acallam,
+                [{ stokes: "Stokes_p.69" }, { folio: "fol.124" }, { stokes: "Stokes_p.70" }, { stokes: "Stokes_p.71" }],
+                50,
+            );
+            openColumns(three);
+            sizePane("doc-three", 4000, 500);
+            placeAt(locator("doc-three", "Stokes_p.69"), 0);
+            placeAt(locator("doc-three", "Stokes_p.70"), 800);
+            placeAt(locator("doc-three", "Stokes_p.71"), 2000);
+            relayout();
+
+            // 4000px of text on a 500px track; the manuscript's folio is not a
+            // page of Stokes and gets no line.
+            expect(markTops("doc-three")).toEqual(["0px", "100px", "250px"]);
+
+            // A bigger font pushes the pages down: the lines follow.
+            sizePane("doc-three", 8000, 500);
+            placeAt(locator("doc-three", "Stokes_p.70"), 1600);
+            placeAt(locator("doc-three", "Stokes_p.71"), 4000);
+            relayout();
+            expect(markTops("doc-three")).toEqual(["0px", "100px", "250px"]);
+
+            // A narrower pane once a Manuscript column opens beside it.
+            sizePane("doc-three", 8000, 400);
+            relayout();
+            expect(markTops("doc-three")).toEqual(["0px", "80px", "200px"]);
+        });
+
+        it("leaves a Manuscript column, and a column with nothing to scroll, without lines", () => {
+            useDocumentStore.setState({
+                openDocuments: [laud],
+                openManuscripts: ["book-of-lismore"],
+                visibleDocumentIds: ["doc-laud", manuscriptColumnId("book-of-lismore")],
+                activeDocumentId: "doc-laud",
+            });
+            render(<DocumentArea />);
+            sizePane("doc-laud", 500, 500);
+            relayout();
+
+            expect(marks("doc-laud")).toEqual([]);
+            expect(document.querySelectorAll("[data-rail-mark]")).toHaveLength(0);
+        });
+
+        // Two columns of the Work, each with both pages, laid out and measured.
+        function openRailed() {
+            openColumns(laud, lis);
+            for (const id of ["doc-laud", "doc-lis"]) {
+                sizePane(id, 4000, 500);
+                placeAt(locator(id, "Stokes_p.69"), 400);
+                placeAt(locator(id, "Stokes_p.70"), 2400);
+            }
+            relayout();
+        }
+        const mark = (id: string, pageId: string) =>
+            marks(id).find((m) => m.dataset.pageId === pageId)!;
+
+        it("names the page in a one-line hover tip", () => {
+            vi.useFakeTimers();
+            try {
+                openRailed();
+                fireEvent.pointerEnter(mark("doc-lis", "Stokes_p.70"));
+                act(() => vi.advanceTimersByTime(HOVER_TIP_DELAY_MS));
+
+                const tip = document.querySelector<HTMLElement>("[data-hover-tip]")!;
+                expect(tip.textContent).toBe("Stokes_p.70");
+                expect(columnEl("doc-lis")).not.toContainElement(tip);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("brings the page to the top of its own column on a click, and moves no other column", () => {
+            openRailed();
+            pane("doc-laud").scrollTop = 100;
+            pane("doc-lis").scrollTop = 100;
+            // On screen, 100px scrolled: the page is 2300px below the pane's top.
+            placeAt(locator("doc-lis", "Stokes_p.70"), 2300);
+
+            fireEvent.click(mark("doc-lis", "Stokes_p.70"));
+
+            expect(pane("doc-lis").scrollTop).toBe(2400);
+            expect(locator("doc-lis", "Stokes_p.70")).toHaveAttribute("data-page-jump-flash");
+            expect(pane("doc-laud").scrollTop).toBe(100);
+            expect(columnEl("doc-laud").querySelector("[data-page-jump-flash]")).toBeNull();
+        });
+
+        it("passes everything but its lines through to the native scrollbar, and hands a wheel over a line to the column", () => {
+            openRailed();
+            const rail = columnEl("doc-lis").querySelector<HTMLElement>("[data-overview-rail]")!;
+            // Drag, track clicks and the wheel reach the scrollbar under the
+            // rail; only the lines take the pointer.
+            expect(rail).toHaveClass("pointer-events-none");
+            expect(mark("doc-lis", "Stokes_p.69")).toHaveClass("pointer-events-auto");
+
+            pane("doc-lis").scrollTop = 100;
+            fireEvent.wheel(mark("doc-lis", "Stokes_p.69"), { deltaY: 120, deltaMode: 0 });
+            expect(pane("doc-lis").scrollTop).toBe(220);
+            // Firefox's mouse wheel counts in lines.
+            fireEvent.wheel(mark("doc-lis", "Stokes_p.69"), { deltaY: -3, deltaMode: 1 });
+            expect(pane("doc-lis").scrollTop).toBe(172);
+            // A pinch is a wheel with Ctrl held: it zooms the page, never scrolls.
+            fireEvent.wheel(mark("doc-lis", "Stokes_p.69"), { deltaY: 40, deltaMode: 0, ctrlKey: true });
+            expect(pane("doc-lis").scrollTop).toBe(172);
+        });
+    });
 });

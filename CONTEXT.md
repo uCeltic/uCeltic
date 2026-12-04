@@ -673,6 +673,27 @@
   _Avoid_: sync, scroll sync (the columns do not stay coupled: one click, one
   jump); Stokes Jump (Stokes is the edition in the data, not the action).
 
+  ### Overview Rail
+
+  **A short line on the scrollbar of a Column holding a Version, for every
+  Print-Edition Locator**, at that page's place in the whole Column. A
+  scrollbar already maps the whole text onto its height; the lines say where
+  each page of Stokes falls on that map, so a reader sees the Column's layout at a glance and reaches any page in
+  one click. Hovering a line names the page verbatim (`Stokes_p.71`); clicking
+  it brings that page to the top of **its own Column only** — lining up the
+  other Versions is what a Page Jump, from the locator in the text, does.
+
+  **Drawn over the native scrollbar, never instead of it** (variant G of the
+  prototype, chosen on 2026-11-25 over a replacement scrollbar and a strip
+  beside it). The lines sit in a layer that lets every pointer event but their
+  own fall through, so dragging, clicking the track, the wheel, the keyboard and
+  the OS's own scrollbar settings all keep working.
+
+  A Column whose text fits on screen has nothing to scroll and gets no lines.
+  A Manuscript Column has none. Passages only some Versions carry are to be
+  marked on the same rail (#223).
+  _Avoid_: minimap (it does not draw the text), scroll markers.
+
   ### Built-in Corpus
 
   The Irish TEI Documents that **ship in the repository** (`backend/tei/`) for an
