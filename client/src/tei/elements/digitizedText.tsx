@@ -1,3 +1,4 @@
+import { useHoverTip } from "../../components/useHoverTip";
 import type { TEIElementProps } from "../elementMap";
 
 //define how the tei tags are rendered in the html page
@@ -63,11 +64,22 @@ export function Pb({ node, anchorId, followedByCb }: TEIElementProps) {
   // tooltip says what a click does; the tinted box is what names its coordinate
   // system, and only this locator offers a jump (ADR-0018 amendment).
   //
+  // That tooltip is a hover tip rather than the browser's `title` (#218): the
+  // native one shows after about a second and is the locator's only hint that
+  // it is a control, so readers never found out. The locator goes out verbatim
+  // on line 1, as everywhere else. A manuscript locator is not a control, and
+  // keeps its native `title`.
+  //
   // Only the look and the semantics of a control live here. The jump itself is
   // handled by the column, which knows which Work it belongs to and which other
   // columns are open — this element is handed its own subtree and nothing else.
+  const { targetProps, tip } = useHoverTip({
+    title: xmlId ?? "",
+    action: "Click to line up the other columns",
+    enabled: Boolean(xmlId),
+  });
   const title = xmlId
-    ? `${xmlId} — click to jump the other columns here`
+    ? undefined
     : n
       ? `manuscript page ${n}`
       : "page break";
@@ -83,6 +95,7 @@ export function Pb({ node, anchorId, followedByCb }: TEIElementProps) {
       title={title}
       role={xmlId ? "button" : undefined}
       tabIndex={xmlId ? 0 : undefined}
+      {...targetProps}
     >
       {/* Nested, never this anchor's own text children: highlighting counts a
           word's offsets against the text nodes whose parent IS the anchor
@@ -92,6 +105,8 @@ export function Pb({ node, anchorId, followedByCb }: TEIElementProps) {
       ) : (
         n && <span>[{n}]</span>
       )}
+      {/* Portalled to the body: it adds nothing to the pane's text. */}
+      {tip}
     </span>
   );
 }

@@ -12,8 +12,9 @@
  * That no mapped element decorates the text is a policy over the whole map, so
  * it is asserted there rather than here — see `presentation.test.tsx`.
  */
-import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render } from "@testing-library/react";
+import { HOVER_TIP_DELAY_MS } from "../components/useHoverTip";
 import TEIRenderer from "./TEIRenderer";
 import type { TEIElementNode, TEINode } from "../types/tei";
 
@@ -285,22 +286,75 @@ describe("pb", () => {
   // #198 (ADR-0018 amendment) — the print-edition locator is the control for a
   // Page Jump, so its tooltip says what a click does rather than naming its
   // coordinate system; the box already does that.
-  it("offers a print-edition page as a Page Jump: the tooltip says what a click does", () => {
-    const { container } = renderTEI(el("pb", { id: "Stokes_p.70" }));
-    const pb = tagged(container, "pb");
+  //
+  // #218 — and it says so in a hover tip, after a tenth of a second, rather
+  // than in the browser's `title` after a whole one. The native title is gone,
+  // so two tooltips never show at once.
+  describe("offers a print-edition page as a Page Jump: the hover tip says what a click does", () => {
+    function hoverTip(): HTMLElement | null {
+      return document.querySelector<HTMLElement>("[data-hover-tip]");
+    }
 
-    expect(pb.title).toBe("Stokes_p.70 — click to jump the other columns here");
-    expect(pb).toHaveAttribute("role", "button");
-    expect(pb.tabIndex).toBe(0);
+    it("is a control, with no native title", () => {
+      const { container } = renderTEI(el("pb", { id: "Stokes_p.70" }));
+      const pb = tagged(container, "pb");
+
+      expect(pb).toHaveAttribute("role", "button");
+      expect(pb.tabIndex).toBe(0);
+      expect(pb).not.toHaveAttribute("title");
+    });
+
+    it.each([
+      ["the pointer rests on it", (pb: HTMLElement) => fireEvent.pointerEnter(pb)],
+      ["keyboard focus lands on it", (pb: HTMLElement) => fireEvent.focus(pb)],
+    ])("shows the locator verbatim and what a click does when %s", (_, arrive) => {
+      vi.useFakeTimers();
+      try {
+        const { container } = renderTEI(el("pb", { id: "Stokes_p.70" }));
+        arrive(tagged(container, "pb"));
+        act(() => vi.advanceTimersByTime(HOVER_TIP_DELAY_MS));
+
+        const lines = [...hoverTip()!.querySelectorAll("div")].map((d) => d.textContent);
+        expect(lines).toEqual(["Stokes_p.70", "Click to line up the other columns"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("adds no text to the reading pane: the locator still reads only its own id", () => {
+      vi.useFakeTimers();
+      try {
+        const { container } = renderTEI(text("prima"), el("pb", { id: "Stokes_p.70" }), text("secunda"));
+        const pb = tagged(container, "pb");
+        fireEvent.pointerEnter(pb);
+        act(() => vi.advanceTimersByTime(HOVER_TIP_DELAY_MS));
+
+        expect(hoverTip()).not.toBeNull();
+        expect(container).not.toContainElement(hoverTip());
+        expect(pb.textContent).toBe("Stokes_p.70");
+        expect(container.textContent).toBe("primaStokes_p.70secunda");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
-  it("leaves a manuscript locator as it was: no jump, and the tooltip unchanged", () => {
-    const { container } = renderTEI(el("pb", { edRef: "Laud610", n: "fol.124" }));
-    const pb = tagged(container, "pb");
+  it("leaves a manuscript locator as it was: no jump, the native title, no hover tip", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = renderTEI(el("pb", { edRef: "Laud610", n: "fol.124" }));
+      const pb = tagged(container, "pb");
 
-    expect(pb.title).toBe("manuscript page fol.124");
-    expect(pb).not.toHaveAttribute("role");
-    expect(pb).not.toHaveAttribute("tabindex");
+      expect(pb.title).toBe("manuscript page fol.124");
+      expect(pb).not.toHaveAttribute("role");
+      expect(pb).not.toHaveAttribute("tabindex");
+
+      fireEvent.pointerEnter(pb);
+      act(() => vi.advanceTimersByTime(HOVER_TIP_DELAY_MS * 5));
+      expect(document.querySelector("[data-hover-tip]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never leaks @xml:id into the document's own id space", () => {
