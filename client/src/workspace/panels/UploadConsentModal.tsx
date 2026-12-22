@@ -5,6 +5,7 @@ import { formatFileSize } from "../localFileLoader";
 interface UploadConsentModalProps {
   file: File;
   isAuthenticated: boolean;
+  desktopMode?: boolean;
   busy: boolean;
   error: string | null;
   onEnableSearch: () => void;
@@ -22,6 +23,7 @@ interface UploadConsentModalProps {
 export default function UploadConsentModal({
   file,
   isAuthenticated,
+  desktopMode = false,
   busy,
   error,
   onEnableSearch,
@@ -32,7 +34,7 @@ export default function UploadConsentModal({
   const inRouter = useInRouterContext();
 
   function handleEnableSearchClick() {
-    if (!isAuthenticated) {
+    if (!desktopMode && !isAuthenticated) {
       setShowSignInPrompt(true);
       return;
     }
@@ -75,14 +77,19 @@ export default function UploadConsentModal({
               className="w-full rounded-md border border-[#52524F] bg-[#52524F] px-4 py-3 text-left text-white cursor-pointer transition-colors hover:bg-[#3f3f3c] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <div className="text-sm font-medium">
-                {busy ? "Uploading…" : "Yes, enable search"}
+                {busy
+                  ? desktopMode
+                    ? "Saving…"
+                    : "Uploading…"
+                  : "Yes, enable search"}
               </div>
               <div className="mt-0.5 text-xs text-white/85">
-                Uploads a copy to our server so you can search it. (You can delete
-                it anytime.)
+                {desktopMode
+                  ? "Saves a searchable copy on this computer so you can search it. (You can delete it anytime.)"
+                  : "Uploads a copy to our server so you can search it. (You can delete it anytime.)"}
               </div>
             </button>
-            {showSignInPrompt && !isAuthenticated && (
+            {showSignInPrompt && !desktopMode && !isAuthenticated && (
               <div
                 role="status"
                 className="mt-2 rounded-md border border-[#D8D4C3] bg-[#F5F1DF] px-3 py-2 text-xs text-[#52524F]"
@@ -117,15 +124,19 @@ export default function UploadConsentModal({
           >
             <div className="text-sm font-medium">No, read only</div>
             <div className="mt-0.5 text-xs text-[#6B6B67]">
-              Stays on your computer only. Cannot be searched.
+              {desktopMode
+                ? "Opens for reading only without saving a copy. Cannot be searched."
+                : "Stays on your computer only. Cannot be searched."}
             </div>
           </button>
         </div>
 
-        <p className="mt-4 text-xs text-[#6B6B67]">
-          Always keep your own copy. Do not upload private files or rely on
-          uCeltic for storage.
-        </p>
+        {!desktopMode && (
+          <p className="mt-4 text-xs text-[#6B6B67]">
+            Always keep your own copy. Do not upload private files or rely on
+            uCeltic for storage.
+          </p>
+        )}
 
         <div className="mt-4 flex justify-end">
           <button

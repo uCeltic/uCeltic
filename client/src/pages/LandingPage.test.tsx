@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import LandingPage from "./LandingPage";
 import { useAuthStore } from "../store/authStore";
+import { useRuntimeStore } from "../store/runtimeStore";
 
 const USER = { id: 1, email: "visitor@example.com" };
 
@@ -19,6 +20,7 @@ function renderLanding() {
 }
 
 afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
   useAuthStore.setState({ status: "unknown", user: null });
 });
 
@@ -109,5 +111,14 @@ describe("LandingPage", () => {
     const { container } = renderLanding();
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("redirects straight to /workspace in desktop mode with no login gate (#230)", async () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+    useAuthStore.setState({ status: "anonymous", user: null });
+
+    renderLanding();
+
+    expect(await screen.findByRole("heading", { name: "Workspace" })).toBeInTheDocument();
   });
 });

@@ -1,5 +1,6 @@
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuthStore } from "../store/authStore";
+import { useRuntimeStore } from "../store/runtimeStore";
 import { link, primaryBtn } from "./account/AccountShell";
 import LoginForm from "./account/LoginForm";
 
@@ -26,8 +27,12 @@ function BrandPanel() {
 }
 
 export default function LandingPage() {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const status = useAuthStore((s) => s.status);
   const user = useAuthStore((s) => s.user);
+
+  // Desktop standalone mode has no login gate: land straight in the workspace (#230).
+  if (desktopMode) return <Navigate to="/workspace" replace />;
 
   // Mirrors ProfilePage: nothing renders until the session probe lands, so a
   // signed-in visitor never sees the login form flash ahead of it (ADR-0004).

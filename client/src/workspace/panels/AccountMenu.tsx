@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { closeUserUploads } from "../closeUserUploads";
 
 // A row inside the hamburger menu (#123) — the menu owns the dropdown chrome now, so
@@ -12,10 +13,21 @@ const menuItem =
  * collects no display name, and #66 is where a real one arrives to replace this.
  */
 export default function AccountMenu() {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const status = useAuthStore((s) => s.status);
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
   const navigate = useNavigate();
+
+  // Desktop standalone mode has no login, profile, or sign-out UI (#230), but
+  // Search History stays directly reachable right from this menu too.
+  if (desktopMode) {
+    return (
+      <Link to="/history" role="menuitem" className={menuItem}>
+        Search History
+      </Link>
+    );
+  }
 
   // Say nothing until the probe lands: a "Sign in" link that flips to an email a beat
   // later is worse than a beat of nothing.

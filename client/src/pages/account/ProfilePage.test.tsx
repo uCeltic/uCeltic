@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import ProfilePage from "./ProfilePage";
 import { useAuthStore } from "../../store/authStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import * as auth from "../../api/auth";
 import { AuthError } from "../../api/auth";
 import * as profileApi from "../../api/profile";
@@ -17,19 +18,24 @@ function renderProfile() {
       <Routes>
         <Route path="/account/profile" element={<ProfilePage />} />
         <Route path="/account/login" element={<h1>Sign in</h1>} />
+        <Route path="/history" element={<h1>Desktop Search History</h1>} />
       </Routes>
     </MemoryRouter>,
   );
 }
 
 beforeEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
   useAuthStore.setState({ status: "authenticated", user: USER });
   // The page reads the history alongside the profile; every test below needs it to
   // answer, and only the one that is about it cares what it answers with.
   vi.spyOn(searchHistoryApi, "fetchSearchHistory").mockResolvedValue([]);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
+  vi.restoreAllMocks();
+});
 
 describe("ProfilePage", () => {
   it("sends an anonymous visitor to sign in instead", async () => {
@@ -185,5 +191,15 @@ describe("ProfilePage search history", () => {
 
     await screen.findByRole("heading", { name: /sign in/i });
     expect(searchHistoryApi.fetchSearchHistory).not.toHaveBeenCalled();
+  });
+
+  it("redirects to /history in desktop mode without fetching account profile (#230)", async () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+    const profileSpy = vi.spyOn(profileApi, "fetchProfile");
+
+    renderProfile();
+
+    await screen.findByRole("heading", { name: "Desktop Search History" });
+    expect(profileSpy).not.toHaveBeenCalled();
   });
 });

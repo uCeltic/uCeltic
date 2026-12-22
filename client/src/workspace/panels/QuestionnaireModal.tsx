@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuthStore } from "../../store/authStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import {
   fetchQuestionnaire,
   skipQuestionnaire,
@@ -17,6 +18,7 @@ import { inputStyle, labelStyle, primaryBtnStyle } from "./formStyles";
  * the modal not count as shown.
  */
 export default function QuestionnaireModal() {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const shouldShow = useAuthStore((s) => s.shouldShowQuestionnaire());
   const resolve = useAuthStore((s) => s.resolveQuestionnaire);
 
@@ -25,16 +27,18 @@ export default function QuestionnaireModal() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const visible = !desktopMode && shouldShow;
+
   useEffect(() => {
-    if (!shouldShow) return;
+    if (!visible) return;
     // Fire-and-forget: a failed fetch still leaves Skip usable below, so a broken
     // questionnaire endpoint cannot trap a signed-in visitor out of the workspace.
     fetchQuestionnaire()
       .then((def) => setQuestions(def.questions))
       .catch(() => setError("Could not load the questionnaire."));
-  }, [shouldShow]);
+  }, [visible]);
 
-  if (!shouldShow) return null;
+  if (!visible) return null;
 
   async function submitAndResolve(action: () => Promise<void>) {
     setError(null);
