@@ -5,15 +5,18 @@ import io
 from pathlib import Path
 import re
 import uuid
+import zipfile
 from xml.sax.saxutils import escape as xml_escape
 
 import docx
 from lxml import etree
 
 from .meta_extract import extract_meta
-from .parse import parse_tei, strip_ns
+from .parse import make_xml_parser, parse_tei, strip_ns
 
 ALLOWED_EXTENSIONS = {".txt", ".docx", ".tei", ".xml"}
+MAX_DOCX_ENTRIES = 1000
+MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 
 ERR_LEGACY_DOC = (
     "Please save as .docx first. This older Word format isn't supported. "
@@ -37,6 +40,7 @@ ERR_DAMAGED_DOCX = (
 _ILLEGAL_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
 _BLANK_LINE_SPLIT_RE = re.compile(r"\n[ \t]*\n+")
 _DOCX_IMAGE_TAGS = {"drawing", "pict", "blip", "chart", "imagedata", "object"}
+_XML_DTD_OR_ENTITY_RE = re.compile(rb"<!\s*(DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
 class UploadValidationError(ValueError):
@@ -184,7 +188,41 @@ def _docx_has_embedded_media(document) -> bool:
     return False
 
 
+def _validate_docx_archive(raw_bytes: bytes) -> None:
+    """Reject corrupt, encrypted, or zip-bomb .docx archives before python-docx reads them."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_DOCX_ENTRIES:
+                raise UploadValidationError(ERR_DAMAGED_DOCX)
+            total_uncompressed = 0
+            for info in infos:
+                if info.flag_bits & 0x1:
+                    raise UploadValidationError(ERR_DAMAGED_DOCX)
+                total_uncompressed += info.file_size
+                if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+                    raise UploadValidationError(ERR_DAMAGED_DOCX)
+    except UploadValidationError:
+        raise
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise UploadValidationError(ERR_DAMAGED_DOCX) from exc
+
+
+def _reject_untrusted_xml_declarations(raw_bytes: bytes) -> None:
+    """Block DOCTYPE and ENTITY declarations in untrusted user XML uploads."""
+    if _XML_DTD_OR_ENTITY_RE.search(raw_bytes):
+        raise UploadValidationError(ERR_MALFORMED_TEI)
+    try:
+        root = etree.fromstring(raw_bytes, parser=make_xml_parser(resolve_entities=False))
+    except etree.XMLSyntaxError as exc:
+        raise UploadValidationError(ERR_MALFORMED_TEI) from exc
+    docinfo = root.getroottree().docinfo
+    if docinfo.doctype or docinfo.internalDTD is not None:
+        raise UploadValidationError(ERR_MALFORMED_TEI)
+
+
 def _extract_docx_content(raw_bytes: bytes) -> tuple[list[str], bool]:
+    _validate_docx_archive(raw_bytes)
     try:
         document = docx.Document(io.BytesIO(raw_bytes))
     except Exception as exc:
@@ -261,9 +299,11 @@ def prepare_upload_tei(
             has_skipped_images=has_skipped_images,
         )
 
-    # .tei / .xml: skip wrapping and validate directly through parse_tei().
+    # .tei / .xml: skip wrapping, reject DOCTYPE/ENTITY declarations, and
+    # validate directly through parse_tei().
     if not raw_bytes.strip():
         raise UploadValidationError(ERR_NO_TEXT)
+    _reject_untrusted_xml_declarations(raw_bytes)
     try:
         tree, _anchors, word_array = parse_tei(raw_bytes)
     except (etree.XMLSyntaxError, ValueError) as exc:

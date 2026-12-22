@@ -24,6 +24,7 @@ import {
   readLocalFileForReadingOnly,
   validateSelectedFile,
 } from "../localFileLoader";
+import { closeUserUploads } from "../closeUserUploads";
 import UploadConsentModal, { UploadErrorModal } from "./UploadConsentModal";
 import { useDismissableDropdown } from "./useDismissableDropdown";
 import {
@@ -83,12 +84,17 @@ export default function WorkPicker() {
   const setActiveDocumentId = useDocumentStore((s) => s.setActiveDocumentId);
   const clearDocumentResults = useSearchStore((s) => s.clearDocumentResults);
 
-  // Drop user-owned entries immediately on sign-out so they never linger in memory.
+  // Drop user-owned entries and close open user-uploaded columns immediately on
+  // sign-out or account switch so private uploads never linger on screen (#227).
+  const prevAuthKeyRef = useRef(authKey);
   useEffect(() => {
-    if (!isAuthenticated) {
+    const authChanged = prevAuthKeyRef.current !== authKey;
+    prevAuthKeyRef.current = authKey;
+    if (!isAuthenticated || authChanged) {
       setCatalogue((prev) => prev.filter((e) => !e.is_user_upload));
+      closeUserUploads();
     }
-  }, [isAuthenticated]);
+  }, [authKey, isAuthenticated]);
 
   const builtInEntries = catalogue.filter((e) => !e.is_user_upload);
   const userUploads = catalogue.filter((e) => e.is_user_upload);
@@ -110,6 +116,8 @@ export default function WorkPicker() {
       const next = await listTEIDocs();
       setCatalogue(next);
       setLoadedAuthKey(authKey);
+    } catch {
+      setStatusText("Could not load documents — please try again.");
     } finally {
       setLoading(false);
     }

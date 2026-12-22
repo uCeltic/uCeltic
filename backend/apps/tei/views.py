@@ -1,5 +1,7 @@
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.generics import ListAPIView, RetrieveAPIView
@@ -21,6 +23,8 @@ from .services.upload import (
     quota_limit_error,
     size_limit_error,
 )
+
+User = get_user_model()
 
 
 class CanUploadTEIDocument(BasePermission):
@@ -66,13 +70,17 @@ class TEIDocumentDetailView(RetrieveAPIView):
         if not request.user or not request.user.is_authenticated:
             return Response(status=status.HTTP_403_FORBIDDEN)
 
-        doc = TEIDocument.objects.filter(pk=pk, owner=request.user).first()
-        if doc is None:
-            return Response(status=status.HTTP_404_NOT_FOUND)
+        with transaction.atomic():
+            doc = TEIDocument.objects.filter(pk=pk, owner=request.user).first()
+            if doc is None:
+                return Response(status=status.HTTP_404_NOT_FOUND)
 
-        if doc.xml_file:
-            doc.xml_file.delete(save=False)
-        doc.delete()
+            file_storage = doc.xml_file.storage if doc.xml_file else None
+            file_name = doc.xml_file.name if doc.xml_file else None
+            doc.delete()
+            if file_storage and file_name:
+                transaction.on_commit(lambda: file_storage.delete(file_name))
+
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -105,24 +113,18 @@ class TEIDocumentUploadView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        owner = request.user if request.user.is_authenticated else None
-        max_uploads = settings.MAX_USER_UPLOADS
-        if owner is not None:
-            existing_count = TEIDocument.objects.filter(owner=owner).count()
-            if existing_count >= max_uploads:
-                return Response(
-                    {"error": quota_limit_error(max_uploads)},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-        raw_bytes = uploaded.read()
+        # Bound the stream read so chunked uploads without a Content-Length
+        # header can never buffer arbitrary data into worker RAM.
+        raw_bytes = uploaded.read(max_bytes + 1)
         if len(raw_bytes) > max_bytes:
             return Response(
                 {"error": size_limit_error(max_bytes)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        owner = request.user if request.user.is_authenticated else None
         uploader_name = owner.username if owner is not None else "anonymous"
+        # Convert and validate BEFORE acquiring any database lock.
         try:
             prepared = prepare_upload_tei(
                 raw_bytes,
@@ -132,23 +134,40 @@ class TEIDocumentUploadView(APIView):
         except UploadValidationError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        doc = TEIDocument.objects.create(
-            title=prepared.title,
-            owner=owner,
-            uploaded_by=owner,
-            has_skipped_images=prepared.has_skipped_images,
-            xml_file=ContentFile(prepared.xml_bytes, name=f"{prepared.local_uuid}.xml"),
-        )
-        doc.refresh_from_db()
+        max_uploads = settings.MAX_USER_UPLOADS
+        with transaction.atomic():
+            if owner is not None:
+                # Serialize concurrent uploads per user so quota cannot be bypassed.
+                User.objects.select_for_update().get(pk=owner.pk)
+                existing_count = TEIDocument.objects.filter(owner=owner).count()
+                if existing_count >= max_uploads:
+                    return Response(
+                        {"error": quota_limit_error(max_uploads)},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
-        if doc.parsed_json is None:
-            if doc.xml_file:
-                doc.xml_file.delete(save=False)
-            doc.delete()
-            return Response(
-                {"error": "This file could not be read. Please check that it is a complete TEI XML file."},
-                status=status.HTTP_400_BAD_REQUEST,
+            doc = TEIDocument.objects.create(
+                title=prepared.title,
+                owner=owner,
+                uploaded_by=owner,
+                has_skipped_images=prepared.has_skipped_images,
+                xml_file=ContentFile(prepared.xml_bytes, name=f"{prepared.local_uuid}.xml"),
             )
+            doc.refresh_from_db()
+
+            if doc.parsed_json is None:
+                if doc.xml_file:
+                    doc.xml_file.delete(save=False)
+                doc.delete()
+                return Response(
+                    {
+                        "error": (
+                            "This file could not be read. "
+                            "Please check that it is a complete TEI XML file."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         return Response(
             TEIDocumentDetailSerializer(doc).data,

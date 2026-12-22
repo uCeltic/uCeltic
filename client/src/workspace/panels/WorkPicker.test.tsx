@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import WorkPicker from "./WorkPicker";
 import { toolbarLabelLastToGo } from "./buttonStyles";
 import { useDocumentStore, MAX_OPEN_COLUMNS } from "../../store/documentStore";
+import { useSearchStore } from "../../store/searchStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { useAuthStore } from "../../store/authStore";
 import type { TEICatalogEntry, TEIDoc, TEIWork } from "../../types/tei";
@@ -399,5 +400,43 @@ describe("WorkPicker My Uploads (#227)", () => {
         expect(
             screen.queryByText("Search inside this document?"),
         ).not.toBeInTheDocument();
+    });
+
+    it("closes open user-uploaded columns and clears their search results on sign-out or account switch", async () => {
+        useAuthStore.setState({
+            status: "authenticated",
+            user: { id: 1, email: "alice@example.com" },
+        });
+        const userDoc: TEIDoc = { ...doc(101, "My Field Notes"), is_user_upload: true };
+        const builtinDoc: TEIDoc = { ...doc(1, "Laud Misc. 610"), is_user_upload: false };
+        useDocumentStore.getState().addTEIDocument(builtinDoc);
+        useDocumentStore.getState().addTEIDocument(userDoc);
+        useSearchStore.setState({
+            resultsByDocument: {
+                "doc-tei-1": [{ score: 0.1, snippet: "corpus hit", word_start: 0, word_end: 1, anchor_id: 0, anchor_tag: "p", line_no: null }],
+                "doc-tei-101": [{ score: 0.1, snippet: "private hit", word_start: 0, word_end: 1, anchor_id: 0, anchor_tag: "p", line_no: null }],
+            },
+        });
+
+        render(<WorkPicker />);
+
+        // Sign out -> private column and its search results disappear immediately; built-in stays.
+        useAuthStore.setState({ status: "anonymous", user: null });
+
+        await waitFor(() =>
+            expect(useDocumentStore.getState().openDocuments.map((d) => d.id)).toEqual(["doc-tei-1"]),
+        );
+        expect(useSearchStore.getState().resultsByDocument["doc-tei-101"]).toBeUndefined();
+        expect(useSearchStore.getState().resultsByDocument["doc-tei-1"]).toHaveLength(1);
+    });
+
+    it("handles transient catalogue fetch errors without throwing unhandled rejections", async () => {
+        mockedList.mockRejectedValueOnce(new Error("Network down"));
+        render(<WorkPicker />);
+        fireEvent.click(screen.getByRole("button", { name: /works/i }));
+
+        await waitFor(() =>
+            expect(useWorkspaceStore.getState().statusText).toMatch(/could not load/i),
+        );
     });
 });

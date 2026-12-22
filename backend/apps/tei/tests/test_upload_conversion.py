@@ -1,6 +1,7 @@
 """Tests for converting and validating user uploads (.txt, .docx, .tei, .xml) (#227)."""
 import io
 import struct
+import zipfile
 import zlib
 from xml.etree import ElementTree as ET
 
@@ -176,3 +177,74 @@ class ValidationRejectionTests(SimpleTestCase):
         self.assertEqual(result.xml_bytes, raw)
         self.assertEqual(result.title, "My Witness")
         self.assertFalse(result.has_skipped_images)
+
+
+class UploadSecurityTests(SimpleTestCase):
+    def test_rejects_docx_zip_bomb_exceeding_uncompressed_limit(self):
+        # Start from a real valid .docx and append a 60 MB zero-filled member
+        # (compresses to ~60 KB). Without a zip-bomb check, python-docx opens
+        # this cleanly; with the guard, it must be rejected before parsing.
+        base_docx = _make_docx_bytes(paragraphs=["Innocent looking text."])
+        buf = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(base_docx), "r") as src, zipfile.ZipFile(
+            buf, "w", compression=zipfile.ZIP_DEFLATED
+        ) as dst:
+            for item in src.infolist():
+                dst.writestr(item, src.read(item.filename))
+            dst.writestr("word/media/bomb.bin", b"\x00" * (60 * 1024 * 1024))
+        raw = buf.getvalue()
+        self.assertLess(len(raw), 5 * 1024 * 1024)
+
+        with self.assertRaises(UploadValidationError):
+            prepare_upload_tei(raw, filename="bomb.docx", uploader_name="attacker")
+
+    def test_rejects_docx_with_excessive_zip_entries(self):
+        base_docx = _make_docx_bytes(paragraphs=["Innocent text."])
+        buf = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(base_docx), "r") as src, zipfile.ZipFile(
+            buf, "w", compression=zipfile.ZIP_DEFLATED
+        ) as dst:
+            for item in src.infolist():
+                dst.writestr(item, src.read(item.filename))
+            for i in range(1005):
+                dst.writestr(f"extra/entry_{i}.txt", b"x")
+        with self.assertRaises(UploadValidationError):
+            prepare_upload_tei(buf.getvalue(), filename="many.docx", uploader_name="attacker")
+
+    def test_rejects_xxe_external_entity_declaration_in_user_tei(self):
+        xxe = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE TEI [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b"<TEI><text><body><p>Prefix &xxe; suffix</p></body></text></TEI>"
+        )
+        with self.assertRaises(UploadValidationError):
+            prepare_upload_tei(xxe, filename="xxe.tei", uploader_name="attacker")
+
+    def test_rejects_internal_entity_expansion_bomb_in_user_tei(self):
+        bomb = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE TEI ['
+            b'<!ENTITY a "aaaaaaaaaa">'
+            b'<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">'
+            b'<!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">'
+            b'<!ENTITY d "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;">'
+            b"]>"
+            b"<TEI><text><body><p>&d;</p></body></text></TEI>"
+        )
+        with self.assertRaises(UploadValidationError):
+            prepare_upload_tei(bomb, filename="laughs.xml", uploader_name="attacker")
+
+    def test_sanitizes_path_traversal_filenames(self):
+        for evil_name in ("../../evil.txt", "..\\..\\secret.txt"):
+            with self.subTest(evil_name=evil_name):
+                result = prepare_upload_tei(
+                    b"Safe body text.", filename=evil_name, uploader_name="user1"
+                )
+                self.assertNotIn("..", result.title)
+                self.assertNotIn("/", result.title)
+                self.assertNotIn("\\", result.title)
+                root = etree.fromstring(result.xml_bytes)
+                header_title = root.findtext(".//titleStmt/title")
+                self.assertNotIn("..", header_title)
+                self.assertNotIn("/", header_title)
+                self.assertNotIn("\\", header_title)

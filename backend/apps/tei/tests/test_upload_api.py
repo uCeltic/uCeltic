@@ -3,6 +3,7 @@ import io
 import os
 import struct
 import tempfile
+from unittest.mock import patch
 import zlib
 
 import docx
@@ -10,9 +11,10 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
-from rest_framework.test import APITestCase
+from rest_framework.test import APIRequestFactory, APITestCase, force_authenticate
 
 from apps.tei.models import NameEntity, TEIDocument
+from apps.tei.views import TEIDocumentUploadView
 
 User = get_user_model()
 
@@ -178,12 +180,13 @@ class UserUploadAPITests(APITestCase):
             self.assertEqual(r3.status_code, 400)
             self.assertIn("Upload limit reached (2 files)", r3.data["error"])
 
-            # Deleting one frees a quota slot and removes file on disk.
+            # Deleting one frees a quota slot and removes file on disk on commit.
             doc1 = TEIDocument.objects.get(pk=r1.data["id"])
             file_path = doc1.xml_file.path
             self.assertTrue(os.path.exists(file_path))
 
-            del_resp = self.client.delete(f"/api/tei/{doc1.id}/")
+            with self.captureOnCommitCallbacks(execute=True):
+                del_resp = self.client.delete(f"/api/tei/{doc1.id}/")
             self.assertEqual(del_resp.status_code, 204)
             self.assertFalse(TEIDocument.objects.filter(pk=doc1.id).exists())
             self.assertFalse(os.path.exists(file_path))
@@ -266,3 +269,61 @@ class UserUploadAPITests(APITestCase):
         entity = NameEntity.objects.get(code="SHARED1")
         self.assertEqual(entity.kind, NameEntity.PERSON)
         self.assertFalse(NameEntity.objects.filter(code="USER99").exists())
+
+    def test_upload_bounds_stream_read_when_size_is_missing(self):
+        read_args: list[int | None] = []
+
+        class UnknownSizeStream:
+            name = "chunked.txt"
+            size = None
+
+            def read(self, n: int | None = None) -> bytes:
+                read_args.append(n)
+                limit = n if n is not None else 1024
+                return b"a" * limit
+
+        factory = APIRequestFactory()
+        request = factory.post("/api/tei/upload/", {})
+        force_authenticate(request, user=self.user_a)
+        request.FILES["file"] = UnknownSizeStream()
+
+        with override_settings(MAX_UPLOAD_BYTES=100):
+            resp = TEIDocumentUploadView.as_view()(request)
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(read_args, [101])
+        self.assertIn("File is too large", resp.data["error"])
+
+    def test_upload_locks_owner_row_for_atomic_quota_enforcement(self):
+        self.client.force_authenticate(user=self.user_a)
+        original_sfu = User.objects.select_for_update
+        called = []
+
+        def spy_select_for_update(*args, **kwargs):
+            called.append((args, kwargs))
+            return original_sfu(*args, **kwargs)
+
+        with patch.object(User.objects, "select_for_update", side_effect=spy_select_for_update):
+            resp = self._upload("locked.txt", b"Hello locked world.")
+
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(len(called), 1)
+
+    def test_upload_rejects_xxe_and_sanitizes_path_traversal_at_api_boundary(self):
+        self.client.force_authenticate(user=self.user_a)
+
+        xxe = (
+            b'<?xml version="1.0"?>'
+            b'<!DOCTYPE TEI [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b"<TEI><text><body><p>Test &xxe;</p></body></text></TEI>"
+        )
+        resp_xxe = self._upload("xxe.tei", xxe)
+        self.assertEqual(resp_xxe.status_code, 400)
+
+        resp_trav = self._upload("../../evil.txt", b"Safe content inside traversal name.")
+        self.assertEqual(resp_trav.status_code, 201)
+        doc = TEIDocument.objects.get(pk=resp_trav.data["id"])
+        real_media = os.path.realpath(self._tmpdir.name)
+        real_stored = os.path.realpath(doc.xml_file.path)
+        self.assertTrue(real_stored.startswith(real_media + os.sep))
+        self.assertEqual(doc.title, "evil")
