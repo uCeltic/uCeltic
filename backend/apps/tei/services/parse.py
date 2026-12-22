@@ -63,11 +63,12 @@ def anchor_elements(root) -> list:
     return [el for el in root.iter() if _is_element(el)]
 
 
-def make_xml_parser(*, resolve_entities: bool = True) -> etree.XMLParser:
-    """Explicit hardened XML parser: never loads external DTDs, never hits the
-    network, and disables huge_tree allocation (#227). Built-in corpus files
-    still resolve declared internal entities (`ParseTEIEntityTest`), while
-    untrusted user uploads reject DOCTYPE/ENTITY declarations up front."""
+def make_xml_parser(*, resolve_entities: str | bool = "internal") -> etree.XMLParser:
+    """Explicit hardened XML parser: resolves only internal entities by default
+    (never external file:// or network entities), never loads external DTDs,
+    never hits the network, and disables huge_tree allocation (#227). Built-in
+    corpus files still resolve declared internal entities (`ParseTEIEntityTest`),
+    while untrusted user uploads reject DOCTYPE/ENTITY declarations up front."""
     return etree.XMLParser(
         resolve_entities=resolve_entities,
         load_dtd=False,
