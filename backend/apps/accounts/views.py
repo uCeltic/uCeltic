@@ -4,14 +4,37 @@ from allauth.account.internal.flows.email_verification import (
     send_verification_email_to_address,
 )
 from allauth.account.models import EmailAddress
+from django.conf import settings
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import RetrieveUpdateAPIView
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .models import Profile
-from .serializers import ProfileSerializer
+from .serializers import HealthResponseSerializer, ProfileSerializer
+
+
+class HealthView(APIView):
+    """Unauthenticated liveness and runtime-mode probe (#229, #230, #231)."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        responses=HealthResponseSerializer,
+        description="Health check returning runtime mode (web vs. desktop).",
+    )
+    def get(self, request):
+        return Response(
+            {
+                "status": "ok",
+                "desktop_mode": bool(getattr(settings, "DESKTOP_MODE", False)),
+            }
+        )
 
 
 class ProfileView(RetrieveUpdateAPIView):

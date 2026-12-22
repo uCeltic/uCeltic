@@ -16,12 +16,23 @@ import sys
 import warnings
 from dotenv import load_dotenv
 
+from config.desktop import (
+    build_desktop_allowed_hosts,
+    build_desktop_csrf_trusted_origins,
+    load_or_create_secret_key,
+    resolve_data_dir,
+)
+
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Opt-in offline standalone desktop mode (#229). Defaults off so existing
+# Docker/PostgreSQL/web deployments stay completely unchanged.
+DESKTOP_MODE = os.environ.get("DESKTOP_MODE", "False").lower() in ("1", "true", "yes")
 
-load_dotenv(BASE_DIR / ".env")
+if not DESKTOP_MODE:
+    load_dotenv(BASE_DIR / ".env")
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
@@ -31,20 +42,46 @@ DEBUG = os.environ.get("DEBUG", "False").lower() in ("1", "true", "yes")
 # Tests run with DEBUG forced off; don't require production secrets for them.
 _RUNNING_TESTS = "test" in sys.argv
 
+UCELTIC_DATA_DIR = resolve_data_dir() if DESKTOP_MODE else None
+DESKTOP_CLIENT_DIST = Path(
+    os.environ.get("UCELTIC_CLIENT_DIST") or (BASE_DIR.parent / "client" / "dist")
+)
+DESKTOP_CORPUS_DIR = Path(
+    os.environ.get("UCELTIC_CORPUS_DIR") or (BASE_DIR / "tei")
+)
+
+if DESKTOP_MODE and UCELTIC_DATA_DIR is not None:
+    UCELTIC_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    (UCELTIC_DATA_DIR / "media").mkdir(parents=True, exist_ok=True)
+
 # SECURITY WARNING: keep the secret key used in production secret
 _DEV_SECRET = "django-insecure-dev-only-change-me"
-SECRET_KEY = os.environ.get("SECRET_KEY", _DEV_SECRET)
-if not DEBUG and not _RUNNING_TESTS and SECRET_KEY == _DEV_SECRET:
-    raise RuntimeError("SECRET_KEY environment variable is required in production")
+if DESKTOP_MODE:
+    SECRET_KEY = os.environ.get("SECRET_KEY") or (
+        _DEV_SECRET
+        if _RUNNING_TESTS
+        else load_or_create_secret_key(UCELTIC_DATA_DIR)
+    )
+else:
+    SECRET_KEY = os.environ.get("SECRET_KEY", _DEV_SECRET)
+    if not DEBUG and not _RUNNING_TESTS and SECRET_KEY == _DEV_SECRET:
+        raise RuntimeError("SECRET_KEY environment variable is required in production")
 
 # Comma-separated, e.g. ALLOWED_HOSTS=1.2.3.4,example.com
 ALLOWED_HOSTS = [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
+if DESKTOP_MODE:
+    ALLOWED_HOSTS = build_desktop_allowed_hosts(ALLOWED_HOSTS)
 
 # Comma-separated full origins (scheme included), e.g.
 # CSRF_TRUSTED_ORIGINS=https://uceltic.com (#215)
 CSRF_TRUSTED_ORIGINS = [
     o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o
 ]
+if DESKTOP_MODE:
+    CSRF_TRUSTED_ORIGINS = build_desktop_csrf_trusted_origins(
+        CSRF_TRUSTED_ORIGINS,
+        port=os.environ.get("UCELTIC_DESKTOP_PORT"),
+    )
 
 # Behind Caddy's HTTPS reverse proxy in production: Caddy terminates TLS and forwards
 # over plain HTTP with `X-Forwarded-Proto: https`. Trust that header so request.is_secure()
@@ -87,6 +124,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.accounts.desktop_auth.DesktopAutoAuthMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     "corsheaders.middleware.CorsMiddleware",
@@ -116,33 +154,57 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
-if not DEBUG and not _RUNNING_TESTS and not DB_PASSWORD:
-    raise RuntimeError("DB_PASSWORD environment variable is required in production")
-
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("DB_NAME", "uceltic"),
-        "USER": os.environ.get("DB_USER", "postgres"),
-        "PASSWORD": DB_PASSWORD,
-        "HOST": os.environ.get("DB_HOST", "localhost"),
-        "PORT": os.environ.get("DB_PORT", "5432"),
+if DESKTOP_MODE:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(UCELTIC_DATA_DIR / "uceltic.sqlite3"),
+            "OPTIONS": {
+                "timeout": 20,
+                "init_command": (
+                    "PRAGMA journal_mode=WAL; "
+                    "PRAGMA synchronous=NORMAL; "
+                    "PRAGMA busy_timeout=20000;"
+                ),
+            },
+        }
     }
-}
-
-# allauth rate-limits (e.g. confirm_email) through Django's cache framework.
-# LocMemCache is per-process, so under gunicorn's multiple workers each one keeps its own
-# counter and the throttle isn't actually enforced. DatabaseCache shares state across
-# workers via the existing Postgres — see ADR-0009. The table is created by a migration
-# (apps/accounts), so `entrypoint.sh`'s existing `migrate --noinput` creates it in
-# production without a separate `createcachetable` deploy step.
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
-        "LOCATION": "django_cache",
+    # Desktop runs a single Waitress process; LocMemCache avoids unnecessary
+    # SQLite write contention compared to DatabaseCache (#229).
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "uceltic-desktop",
+        }
     }
-}
+else:
+    DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
+    if not DEBUG and not _RUNNING_TESTS and not DB_PASSWORD:
+        raise RuntimeError("DB_PASSWORD environment variable is required in production")
+
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("DB_NAME", "uceltic"),
+            "USER": os.environ.get("DB_USER", "postgres"),
+            "PASSWORD": DB_PASSWORD,
+            "HOST": os.environ.get("DB_HOST", "localhost"),
+            "PORT": os.environ.get("DB_PORT", "5432"),
+        }
+    }
+
+    # allauth rate-limits (e.g. confirm_email) through Django's cache framework.
+    # LocMemCache is per-process, so under gunicorn's multiple workers each one keeps its own
+    # counter and the throttle isn't actually enforced. DatabaseCache shares state across
+    # workers via the existing Postgres — see ADR-0009. The table is created by a migration
+    # (apps/accounts), so `entrypoint.sh`'s existing `migrate --noinput` creates it in
+    # production without a separate `createcachetable` deploy step.
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "django_cache",
+        }
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
@@ -201,9 +263,11 @@ HEADLESS_FRONTEND_URLS = {
 }
 
 # Session cookie is the auth mechanism (SPA and API share one origin behind Caddy).
+# In desktop mode, the app is served over plain HTTP on loopback (127.0.0.1:<port>)
+# even with DEBUG=False, so cookies must not require HTTPS (#229).
 SESSION_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SECURE = not DEBUG and not _RUNNING_TESTS
-CSRF_COOKIE_SECURE = not DEBUG and not _RUNNING_TESTS
+SESSION_COOKIE_SECURE = not DEBUG and not _RUNNING_TESTS and not DESKTOP_MODE
+CSRF_COOKIE_SECURE = not DEBUG and not _RUNNING_TESTS and not DESKTOP_MODE
 CSRF_COOKIE_HTTPONLY = False   # the SPA reads it to send X-CSRFToken
 
 
@@ -217,7 +281,7 @@ if EMAIL_HOST:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-    if not DEBUG and not _RUNNING_TESTS:
+    if not DEBUG and not _RUNNING_TESTS and not DESKTOP_MODE:
         warnings.warn(
             "EMAIL_HOST is not set: activation mail will be written to the container "
             "log instead of being delivered, so no one can activate an account. "
@@ -251,17 +315,21 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"   # collectstatic target; served by WhiteNoise
 
-# Uploaded TEI files (admin upload and user uploads) — persisted via a Docker volume.
+# Uploaded TEI files (admin upload and user uploads) — persisted via a Docker volume
+# on Web, or under <UCELTIC_DATA_DIR>/media/ in desktop mode (#229).
 MEDIA_URL = "media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = (UCELTIC_DATA_DIR / "media") if DESKTOP_MODE else (BASE_DIR / "media")
 
 # User upload guardrails (#227).
 MAX_USER_UPLOADS = int(os.environ.get("MAX_USER_UPLOADS", "20"))
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
-# Capability flag for future Electron local desktop builds (#229): False on Web
-# so persisting uploads always requires explicit sign-in and consent.
+# Capability flag for local desktop builds (#227, #229): False on Web so persisting
+# uploads always requires explicit sign-in and consent; True by default in desktop mode.
 ALLOW_LOCAL_AUTO_PERSISTENCE = (
-    os.environ.get("ALLOW_LOCAL_AUTO_PERSISTENCE", "False").lower()
+    os.environ.get(
+        "ALLOW_LOCAL_AUTO_PERSISTENCE",
+        "True" if DESKTOP_MODE else "False",
+    ).lower()
     in ("1", "true", "yes")
 )
 

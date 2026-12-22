@@ -57,4 +57,4 @@ class TEIDocumentAdmin(admin.ModelAdmin):
     # Assigning the corpus's existing documents to their work is done from here.
     list_filter = ['work', 'owner']
     autocomplete_fields = ['work']
-    readonly_fields = ['parsed_json', 'meta', 'created_at', 'updated_at']
+    readonly_fields = ['parsed_json', 'meta', 'builtin_key', 'builtin_sha256', 'created_at', 'updated_at']
