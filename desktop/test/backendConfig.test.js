@@ -43,18 +43,21 @@ test("resolveRuntimePaths uses resourcesPath when packaged on macOS and Windows"
 });
 
 test("resolveRuntimePaths honors UCELTIC_PYTHON_BIN override in dev mode", () => {
+  const repoRoot = path.resolve("repo");
+  const appDir = path.join(repoRoot, "desktop");
+  const customPython = path.join(repoRoot, "custom", "python3.12");
   const paths = resolveRuntimePaths({
     isPackaged: false,
-    appDir: "/repo/desktop",
+    appDir,
     platform: "darwin",
-    env: { UCELTIC_PYTHON_BIN: "/custom/python3.12" },
+    env: { UCELTIC_PYTHON_BIN: customPython },
     existsSync: (p) =>
-      p === "/custom/python3.12" || p === path.join("/repo", "client", "dist", "index.html"),
+      p === customPython || p === path.join(repoRoot, "client", "dist", "index.html"),
   });
 
-  assert.equal(paths.pythonExecutable, "/custom/python3.12");
-  assert.equal(paths.backendScript, path.join("/repo", "backend", "desktop_server.py"));
-  assert.equal(paths.clientDistDir, path.join("/repo", "client", "dist"));
+  assert.equal(paths.pythonExecutable, customPython);
+  assert.equal(paths.backendScript, path.join(repoRoot, "backend", "desktop_server.py"));
+  assert.equal(paths.clientDistDir, path.join(repoRoot, "client", "dist"));
 });
 
 test("buildBackendLaunchSpec sets windowsHide, isolates Python env, and uses writable cwd", () => {
