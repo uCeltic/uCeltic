@@ -46,6 +46,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities"; // dnd-kit transform object to CSS string
 import SelectionSearchButton from "./SelectionSearchButton";
+import { matchPercentage } from "../../history/matchPercentage";
 import { READING_ONLY_LABEL, READING_ONLY_TITLE } from "./localDocumentCopy";
 import {
   computeDragEndReorder,
@@ -487,10 +488,9 @@ function SortableDocumentColumn({
                   {activeResult?.line_no && <span>Line
                     {activeResult.line_no}</span>}
                 </span>
-                <span className="truncate">
-                  Score:{" "}
+                <span className="truncate tabular-nums">
                   {activeResult?.score !== undefined
-                    ? activeResult.score.toFixed(2)
+                    ? `${matchPercentage(activeResult.score)} match`
                     : "N/A"}
                 </span>
               </div>
