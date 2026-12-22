@@ -15,21 +15,27 @@ class TEIDocumentListSerializer(serializers.ModelSerializer):
     # with no documents therefore never appears as an empty branch (#152).
     # `null` for a document that belongs to no work; it stays openable.
     work = WorkSerializer(read_only=True)
+    is_user_upload = serializers.SerializerMethodField()
 
     class Meta:
         model = TEIDocument
-        fields = ["id", "title", "language", "work", "created_at"]
+        fields = ["id", "title", "language", "work", "is_user_upload", "created_at"]
+
+    def get_is_user_upload(self, obj: TEIDocument) -> bool:
+        return obj.owner_id is not None
 
 
 class TEIDocumentDetailSerializer(serializers.ModelSerializer):
     # Carried on the detail too, so an OPEN document knows its own work — that
     # is what lets a work selection narrow the Tag Filter's entity menu (#147).
     work = WorkSerializer(read_only=True)
+    is_user_upload = serializers.SerializerMethodField()
 
     class Meta:
         model = TEIDocument
         fields = [
             "id", "title", "language", "work",
+            "is_user_upload", "has_skipped_images",
             "parsed_json", "meta",
             "anchors", "word_array",      # NEW
             # How often THIS document writes each grouped name (#163). The
@@ -40,6 +46,15 @@ class TEIDocumentDetailSerializer(serializers.ModelSerializer):
             "name_index",
             "created_at",
         ]
+
+    def get_is_user_upload(self, obj: TEIDocument) -> bool:
+        return obj.owner_id is not None
+
+
+class TEIDocumentUploadRequestSerializer(serializers.Serializer):
+    file = serializers.FileField(
+        help_text="Document file to upload (.txt, .docx, .tei, or .xml, max 5 MB)."
+    )
 
 
 class NameEntitySerializer(serializers.ModelSerializer):

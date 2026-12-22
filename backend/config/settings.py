@@ -251,9 +251,19 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"   # collectstatic target; served by WhiteNoise
 
-# Uploaded TEI files (admin upload) — persisted via a Docker volume.
+# Uploaded TEI files (admin upload and user uploads) — persisted via a Docker volume.
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# User upload guardrails (#227).
+MAX_USER_UPLOADS = int(os.environ.get("MAX_USER_UPLOADS", "20"))
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
+# Capability flag for future Electron local desktop builds (#229): False on Web
+# so persisting uploads always requires explicit sign-in and consent.
+ALLOW_LOCAL_AUTO_PERSISTENCE = (
+    os.environ.get("ALLOW_LOCAL_AUTO_PERSISTENCE", "False").lower()
+    in ("1", "true", "yes")
+)
 
 # Same-origin behind the reverse proxy in prod; CORS only needed for local dev.
 CORS_ALLOW_ALL_ORIGINS = DEBUG

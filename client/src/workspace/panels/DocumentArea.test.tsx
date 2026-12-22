@@ -1733,3 +1733,59 @@ describe("Page Jump (#198)", () => {
         });
     });
 });
+
+describe("Skipped-images dismissible banner (#227)", () => {
+    it("shows a 1-line dismissible banner when a TEI upload has skipped images", () => {
+        const teiWithSkippedImages: Document = {
+            id: "doc-tei-99",
+            title: "Illustrated Upload",
+            format: "tei",
+            content: {
+                ...doc.content,
+                id: 99,
+                title: "Illustrated Upload",
+                has_skipped_images: true,
+            },
+        };
+        useDocumentStore.setState({
+            openDocuments: [teiWithSkippedImages],
+            openManuscripts: [],
+            visibleDocumentIds: ["doc-tei-99"],
+            activeDocumentId: "doc-tei-99",
+        });
+
+        render(<DocumentArea />);
+
+        expect(
+            screen.getByText("Text loaded. Images in this file are hidden."),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss image notice" }));
+
+        expect(
+            screen.queryByText("Text loaded. Images in this file are hidden."),
+        ).not.toBeInTheDocument();
+    });
+
+    it("shows the dismissible banner for a local Reading only document with skipped images", () => {
+        const localWithImages: Document = {
+            id: "doc-local-img",
+            title: "Local Illustrated",
+            format: "txt",
+            content: "Some extracted text",
+            hasSkippedImages: true,
+        };
+        useDocumentStore.setState({
+            openDocuments: [localWithImages],
+            openManuscripts: [],
+            visibleDocumentIds: ["doc-local-img"],
+            activeDocumentId: "doc-local-img",
+        });
+
+        render(<DocumentArea />);
+
+        expect(
+            screen.getByText("Text loaded. Images in this file are hidden."),
+        ).toBeInTheDocument();
+    });
+});

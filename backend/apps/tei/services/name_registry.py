@@ -70,8 +70,12 @@ def _corpus_type_tally() -> dict[str, Counter]:
     take back what its previous parse contributed.
     """
     totals: dict[str, Counter] = defaultdict(Counter)
-    indexes = TEIDocument.objects.exclude(name_index__isnull=True).values_list(
-        "name_index", flat=True,
+    # Only built-in corpus documents (owner=None) belong to the shared corpus
+    # register; user-owned uploads stay strictly isolated (#227).
+    indexes = (
+        TEIDocument.objects.filter(owner__isnull=True)
+        .exclude(name_index__isnull=True)
+        .values_list("name_index", flat=True)
     )
     for index in indexes:
         for code, entry in (index or {}).items():

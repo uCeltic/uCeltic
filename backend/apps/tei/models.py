@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import Q
 from django.contrib.auth.models import User
 from django.core.validators import FileExtensionValidator
 from django.utils.text import slugify
@@ -37,6 +38,14 @@ class Work(models.Model):
         ordering = ['name']
 
 
+class TEIDocumentQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        """Built-in corpus documents (owner=None) plus the given user's own uploads (#227)."""
+        if user is not None and getattr(user, "is_authenticated", False):
+            return self.filter(Q(owner__isnull=True) | Q(owner=user))
+        return self.filter(owner__isnull=True)
+
+
 class TEIDocument(models.Model):
     title = models.CharField(max_length=500)
     # Nullable because documents predate works, and because the corpus holds
@@ -45,6 +54,15 @@ class TEIDocument(models.Model):
     work = models.ForeignKey(
         Work, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='documents',
+    )
+    # Null for built-in corpus documents so desktop sync (#229) can target
+    # owner=None without ever touching user uploads; set for user-uploaded docs (#227).
+    owner = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='uploaded_tei_documents',
     )
     language = models.CharField(max_length=50, blank=True)
     xml_file = models.FileField(upload_to='tei/', validators=[FileExtensionValidator(allowed_extensions=['xml','tei'])])
@@ -59,9 +77,12 @@ class TEIDocument(models.Model):
     # without double-counting — which is why the corpus-wide `NameEntity`
     # register is aggregated from these rather than incremented as files arrive.
     name_index = models.JSONField(blank=True, null=True)
+    has_skipped_images = models.BooleanField(default=False)
     uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TEIDocumentQuerySet.as_manager()
 
     def __str__(self):
         return self.title

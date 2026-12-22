@@ -8,15 +8,20 @@ import WorkPicker from "./WorkPicker";
 import { toolbarLabelLastToGo } from "./buttonStyles";
 import { useDocumentStore, MAX_OPEN_COLUMNS } from "../../store/documentStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
+import { useAuthStore } from "../../store/authStore";
 import type { TEICatalogEntry, TEIDoc, TEIWork } from "../../types/tei";
 
 vi.mock("../../api/tei", () => ({
     listTEIDocs: vi.fn(),
     fetchTEIDoc: vi.fn(),
+    uploadTEIDoc: vi.fn(),
+    deleteTEIDoc: vi.fn(),
 }));
-import { listTEIDocs, fetchTEIDoc } from "../../api/tei";
+import { listTEIDocs, fetchTEIDoc, uploadTEIDoc, deleteTEIDoc } from "../../api/tei";
 const mockedList = vi.mocked(listTEIDocs);
 const mockedFetch = vi.mocked(fetchTEIDoc);
+const mockedUpload = vi.mocked(uploadTEIDoc);
+const mockedDelete = vi.mocked(deleteTEIDoc);
 
 const acallam: TEIWork = { id: 1, name: "Acallam na Senórach", slug: "acallam" };
 const tain: TEIWork = { id: 2, name: "Táin Bó Cúailnge", slug: "tain" };
@@ -63,6 +68,9 @@ function fillWith(n: number) {
 beforeEach(() => {
     mockedList.mockReset().mockResolvedValue(catalogue);
     mockedFetch.mockReset().mockImplementation(async (id: number) => doc(id, `Doc ${id}`));
+    mockedUpload.mockReset();
+    mockedDelete.mockReset().mockResolvedValue(undefined);
+    useAuthStore.setState({ status: "anonymous", user: null });
     useDocumentStore.setState({
         openDocuments: [],
         openManuscripts: [],
@@ -263,5 +271,133 @@ describe("Works label survives the first collapse (#174)", () => {
         expect(screen.getByText(/Works/, { selector: "span" })).toHaveClass(
             toolbarLabelLastToGo,
         );
+    });
+});
+
+describe("WorkPicker My Uploads (#227)", () => {
+    const savedUpload: TEICatalogEntry = {
+        id: 101,
+        title: "My Field Notes",
+        language: "",
+        work: null,
+        is_user_upload: true,
+        created_at: "",
+    };
+
+    function pickFile(file: File) {
+        const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+        fireEvent.change(input, { target: { files: [file] } });
+    }
+
+    it("renders My Uploads with + Upload File and anonymous hint when signed out", async () => {
+        await openMenu();
+
+        expect(screen.getByText("My Uploads")).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: /\+ Upload File/i }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/locally to read/i)).toBeInTheDocument();
+        const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+        expect(input).toHaveAttribute("accept", ".txt,.docx,.tei,.xml");
+    });
+
+    it("lists saved user uploads for logged-in users with open and delete actions", async () => {
+        useAuthStore.setState({
+            status: "authenticated",
+            user: { id: 1, email: "alice@example.com" },
+        });
+        mockedList.mockResolvedValue([...catalogue, savedUpload]);
+
+        await openMenu();
+
+        // User uploads live under My Uploads, not inside Unassigned.
+        expect(screen.getByRole("button", { name: "My Field Notes" })).toBeInTheDocument();
+
+        // Clicking opens the upload in the workspace.
+        fireEvent.click(screen.getByRole("button", { name: "My Field Notes" }));
+        await waitFor(() =>
+            expect(useDocumentStore.getState().openDocuments).toHaveLength(1),
+        );
+        expect(mockedFetch).toHaveBeenCalledWith(101);
+
+        // Re-open menu and delete the saved upload.
+        fireEvent.click(screen.getByRole("button", { name: /works/i }));
+        fireEvent.click(screen.getByRole("button", { name: "Delete My Field Notes" }));
+
+        await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith(101));
+        expect(screen.queryByRole("button", { name: "My Field Notes" })).not.toBeInTheDocument();
+        // Deleting also closes its open column.
+        expect(useDocumentStore.getState().openDocuments).toHaveLength(0);
+    });
+
+    it("opens consent modal and loads locally on 'No, read only' without hitting upload API", async () => {
+        await openMenu();
+        pickFile(new File(["Plain local notes"], "local.txt", { type: "text/plain" }));
+
+        expect(await screen.findByText("Search inside this document?")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /No, read only/i }));
+
+        await waitFor(() =>
+            expect(useDocumentStore.getState().openDocuments).toHaveLength(1),
+        );
+        expect(mockedUpload).not.toHaveBeenCalled();
+        const opened = useDocumentStore.getState().openDocuments[0];
+        expect(opened.format).toBe("txt");
+        expect(opened.title).toBe("local");
+    });
+
+    it("prompts sign-in on 'Yes, enable search' while logged out", async () => {
+        await openMenu();
+        pickFile(new File(["Some text"], "notes.txt", { type: "text/plain" }));
+
+        expect(await screen.findByText("Search inside this document?")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /Yes, enable search/i }));
+
+        expect(mockedUpload).not.toHaveBeenCalled();
+        expect(screen.getByRole("link", { name: /Sign in/i })).toHaveAttribute(
+            "href",
+            "/account/login",
+        );
+    });
+
+    it("uploads and opens searchable TEI column on 'Yes, enable search' when logged in", async () => {
+        useAuthStore.setState({
+            status: "authenticated",
+            user: { id: 1, email: "alice@example.com" },
+        });
+        const uploadedDoc: TEIDoc = {
+            ...doc(202, "illustrated"),
+            is_user_upload: true,
+            has_skipped_images: true,
+        };
+        mockedUpload.mockResolvedValue(uploadedDoc);
+
+        await openMenu();
+        pickFile(new File(["word bytes"], "illustrated.docx"));
+
+        expect(await screen.findByText("Search inside this document?")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /Yes, enable search/i }));
+
+        await waitFor(() => expect(mockedUpload).toHaveBeenCalledOnce());
+        await waitFor(() =>
+            expect(useDocumentStore.getState().openDocuments).toHaveLength(1),
+        );
+        const opened = useDocumentStore.getState().openDocuments[0];
+        expect(opened.format).toBe("tei");
+        if (opened.format === "tei") {
+            expect(opened.content.has_skipped_images).toBe(true);
+        }
+    });
+
+    it("shows plain-English error modal for blocked .doc files without opening consent modal", async () => {
+        await openMenu();
+        pickFile(new File(["old word"], "legacy.doc"));
+
+        expect(
+            await screen.findByText(/Please save as \.docx first/i),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText("Search inside this document?"),
+        ).not.toBeInTheDocument();
     });
 });

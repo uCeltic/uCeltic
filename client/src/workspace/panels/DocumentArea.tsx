@@ -47,6 +47,7 @@ import {
 import { CSS } from "@dnd-kit/utilities"; // dnd-kit transform object to CSS string
 import SelectionSearchButton from "./SelectionSearchButton";
 import { READING_ONLY_LABEL, READING_ONLY_TITLE } from "./localDocumentCopy";
+import { SKIPPED_IMAGES_BANNER } from "../localFileLoader";
 import {
   computeDragEndReorder,
   dragReorderHintDismissedBefore,
@@ -72,6 +73,8 @@ interface SortableDocumentColumnProps {
   entityCard: EntityCardState | null;
   /** What the last Page Jump has to say in this column, if anything (#199). */
   pageJumpNotice: string | undefined;
+  showSkippedImagesBanner: boolean;
+  onDismissSkippedImagesBanner: () => void;
   onDismissDragHint: () => void;
   onPageJump: (outcome: PageJumpOutcome) => void;
   onDismissPageJumpNotice: () => void;
@@ -382,6 +385,8 @@ function SortableDocumentColumn({
   showDragHint,
   entityCard,
   pageJumpNotice,
+  showSkippedImagesBanner,
+  onDismissSkippedImagesBanner,
   onDismissDragHint,
   onPageJump,
   onDismissPageJumpNotice,
@@ -438,6 +443,23 @@ function SortableDocumentColumn({
         chip={!searchable && <ReadingOnlyChip />}
         onClose={onClose}
       />
+
+      {showSkippedImagesBanner && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 border-b border-[#D8D4C3] bg-[#F5F1DF] px-3 py-1 text-xs text-[#52524F]"
+        >
+          <span className="min-w-0 truncate">{SKIPPED_IMAGES_BANNER}</span>
+          <button
+            type="button"
+            aria-label="Dismiss image notice"
+            onClick={onDismissSkippedImagesBanner}
+            className="shrink-0 rounded px-1 text-[#6B6B67] cursor-pointer hover:bg-[#E8E3CE]"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* `relative`: the Page Jump notice is centred on this, the part of the
           column below its header. It does not scroll — only the text pane
@@ -858,6 +880,22 @@ export default function DocumentArea() {
     });
   }
 
+  // Per-column dismissal of the skipped-images banner (#227).
+  const [dismissedImageBannerById, setDismissedImageBannerById] = useState<
+    Record<string, boolean>
+  >({});
+  function dismissImageBanner(columnId: string) {
+    setDismissedImageBannerById((prev) => ({ ...prev, [columnId]: true }));
+  }
+  function resetImageBanner(columnId: string) {
+    setDismissedImageBannerById((prev) => {
+      if (!(columnId in prev)) return prev;
+      const rest = { ...prev };
+      delete rest[columnId];
+      return rest;
+    });
+  }
+
   function handleDragEnd(event: DragEndEvent) {
     const reordered = computeDragEndReorder(event, visibleDocumentIds);
     if (!reordered) return;
@@ -934,6 +972,13 @@ export default function DocumentArea() {
                 showDragHint={doc.id === showDragHintFor}
                 entityCard={entityCardFor(doc.id)}
                 pageJumpNotice={pageJumpNoticeById[doc.id]}
+                showSkippedImagesBanner={
+                  (doc.format === "tei"
+                    ? Boolean(doc.content.has_skipped_images)
+                    : Boolean(doc.hasSkippedImages)) &&
+                  !dismissedImageBannerById[doc.id]
+                }
+                onDismissSkippedImagesBanner={() => dismissImageBanner(doc.id)}
                 onDismissDragHint={dismissDragHint}
                 onPageJump={(outcome) => setPageJumpNoticeById(pageJumpNotices(outcome))}
                 onDismissPageJumpNotice={() => dismissPageJumpNotice(doc.id)}
@@ -968,8 +1013,9 @@ export default function DocumentArea() {
                     // this column's search state behind would hand the next one
                     // a failure — and a Retry — belonging to a closed column.
                     clearDocumentResults(doc.id);
-                    // Its Page Jump notice goes with it, for the same reason.
+                    // Its Page Jump notice and image banner state go with it.
                     dismissPageJumpNotice(doc.id);
+                    resetImageBanner(doc.id);
                     removeDocument(doc.id);
                   }
                 }}

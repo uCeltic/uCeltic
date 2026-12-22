@@ -1,14 +1,30 @@
-import { useState } from "react";
-import { fetchTEIDoc, listTEIDocs } from "../../api/tei";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
+import {
+  deleteTEIDoc,
+  fetchTEIDoc,
+  listTEIDocs,
+  UploadError,
+  uploadTEIDoc,
+} from "../../api/tei";
+import { ALLOW_LOCAL_AUTO_PERSISTENCE } from "../../config/capabilities";
+import { useAuthStore } from "../../store/authStore";
 import {
   freeColumnSlots,
   planTEIOpen,
   teiDocumentId,
   useDocumentStore,
 } from "../../store/documentStore";
+import { useSearchStore } from "../../store/searchStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { groupCatalogueByWork, type WorkGroup } from "../../tei/workCatalog";
 import type { TEICatalogEntry } from "../../types/tei";
+import {
+  ALLOWED_UPLOAD_ACCEPT,
+  readLocalFileForReadingOnly,
+  validateSelectedFile,
+} from "../localFileLoader";
+import UploadConsentModal, { UploadErrorModal } from "./UploadConsentModal";
 import { useDismissableDropdown } from "./useDismissableDropdown";
 import {
   dropdownTriggerIdle,
@@ -18,25 +34,12 @@ import {
 import { LayersIcon } from "./icons";
 
 /**
- * The Works opener: one control, two levels — a work, then its Versions, the
- * digitized texts that carry it. It replaces the toolbar's "All Works" (a
- * hard-coded list of three works that named nothing in the database) and
- * "Open TEI" (a flat list of every document, one click one document) with the
- * shape a reader actually works in: pick the story, open the versions you want
- * to compare (#152).
- *
- * "Version" and not "manuscript": a Manuscript here is the physical book, shown
- * as page images in a Column of its own, and the toolbar already has a control
- * by that name (CONTEXT.md → Manuscript).
+ * The Works opener: built-in corpus Works and their Versions, plus the My
+ * Uploads section for opening or saving a researcher's own files (#152, #227).
  *
  * It is an **opener**, not a search scope: search runs over the columns that end
- * up on screen (ADR-0015). The one thing the selection does beyond opening is
- * narrow the Tag Filter to the chosen work's entries — a one-way link, work →
- * entities, never back (#147).
- *
- * Both levels are the database's answer, grouped from the single catalogue
- * response: no work name is written down in this file, so nothing here can drift
- * from the corpus the way the list it replaces did.
+ * up on screen (ADR-0015). Choosing a Work narrows the Tag Filter to that
+ * work's entries — a one-way link, work → entities, never back (#147).
  */
 
 const actionBtn =
@@ -48,21 +51,48 @@ export default function WorkPicker() {
   const { open, setOpen, ref } = useDismissableDropdown<HTMLDivElement>();
   const [catalogue, setCatalogue] = useState<TEICatalogEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadedAuthKey, setLoadedAuthKey] = useState<string | null>(null);
   // Which branch is showing its versions. Held here rather than in the store
   // because it is disclosure, not a choice about the corpus; the work *choice*
   // it carries with it does go to the store, for the Tag Filter to read.
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [ticked, setTicked] = useState<number[]>([]);
 
+  // Upload flow state (#227)
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
+  const [blockedError, setBlockedError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const authStatus = useAuthStore((s) => s.status);
+  const authUser = useAuthStore((s) => s.user);
+  const isAuthenticated = authStatus === "authenticated";
+  const authKey = isAuthenticated ? `user:${authUser?.id ?? "me"}` : "anon";
+  const inRouter = useInRouterContext();
+
   const selectedWorkId = useWorkspaceStore((s) => s.selectedWorkId);
   const setSelectedWorkId = useWorkspaceStore((s) => s.setSelectedWorkId);
   const setStatusText = useWorkspaceStore((s) => s.setStatusText);
   const openDocuments = useDocumentStore((s) => s.openDocuments);
   const openManuscripts = useDocumentStore((s) => s.openManuscripts);
+  const addDocument = useDocumentStore((s) => s.addDocument);
   const addTEIDocument = useDocumentStore((s) => s.addTEIDocument);
+  const removeDocument = useDocumentStore((s) => s.removeDocument);
   const setActiveDocumentId = useDocumentStore((s) => s.setActiveDocumentId);
+  const clearDocumentResults = useSearchStore((s) => s.clearDocumentResults);
 
-  const groups = groupCatalogueByWork(catalogue);
+  // Drop user-owned entries immediately on sign-out so they never linger in memory.
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setCatalogue((prev) => prev.filter((e) => !e.is_user_upload));
+    }
+  }, [isAuthenticated]);
+
+  const builtInEntries = catalogue.filter((e) => !e.is_user_upload);
+  const userUploads = catalogue.filter((e) => e.is_user_upload);
+  const groups = groupCatalogueByWork(builtInEntries);
   const label =
     groups.find((g) => g.work?.id === selectedWorkId)?.label ?? "Works";
 
@@ -74,16 +104,23 @@ export default function WorkPicker() {
     openDocuments.some((doc) => doc.id === teiDocumentId(id));
   const spend = ticked.filter((id) => !isOpen(id)).length;
 
+  async function refreshCatalogue() {
+    setLoading(true);
+    try {
+      const next = await listTEIDocs();
+      setCatalogue(next);
+      setLoadedAuthKey(authKey);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleToggleMenu() {
-    setOpen((v) => !v);
-    // Lazy: the catalogue is asked for the first time this opens, then reused.
-    if (catalogue.length === 0 && !loading) {
-      setLoading(true);
-      try {
-        setCatalogue(await listTEIDocs());
-      } finally {
-        setLoading(false);
-      }
+    const opening = !open;
+    setOpen(opening);
+    // Lazy fetch on first open or after sign-in/sign-out changes.
+    if (opening && loadedAuthKey !== authKey && !loading) {
+      await refreshCatalogue();
     }
   }
 
@@ -106,17 +143,10 @@ export default function WorkPicker() {
 
   /**
    * Open the given documents, up to what the workspace has room for, and say
-   * what happened. The cap is answered once, before the first fetch, so the
-   * report is accurate — the control this replaces discovered the limit one
-   * document at a time and could only `alert()` about it.
-   *
-   * The count reported is documents that were actually opened: one that was on
-   * screen already is re-focused, not fetched, and never claimed as opened.
+   * what happened.
    */
   async function openDocs(ids: number[]) {
     const plan = planTEIOpen({ openDocuments, openManuscripts }, ids);
-    // How many of the request needed a column at all — the denominator of the
-    // shortfall, so re-ticking an open document cannot inflate it.
     const needingColumn = plan.toOpen.length + plan.skipped.length;
 
     if (plan.toOpen.length === 0 && plan.skipped.length > 0) {
@@ -133,8 +163,6 @@ export default function WorkPicker() {
       setStatusText("Could not open every document — please try again.");
       return;
     }
-    // Already-open documents cost no fetch; bringing the last one forward is
-    // what the reader asked for by ticking it.
     const refocused = plan.alreadyOpen.at(-1);
     if (refocused !== undefined) setActiveDocumentId(teiDocumentId(refocused));
 
@@ -149,8 +177,117 @@ export default function WorkPicker() {
     setTicked([]);
   }
 
+  async function uploadAndOpen(file: File) {
+    setUploading(true);
+    setConsentError(null);
+    try {
+      const uploaded = await uploadTEIDoc(file);
+      const entry: TEICatalogEntry = {
+        id: uploaded.id,
+        title: uploaded.title,
+        language: uploaded.language,
+        work: uploaded.work,
+        is_user_upload: true,
+        created_at: uploaded.created_at,
+      };
+      setCatalogue((prev) => [entry, ...prev.filter((d) => d.id !== entry.id)]);
+
+      if (freeColumnSlots(useDocumentStore.getState()) > 0) {
+        addTEIDocument(uploaded);
+        setStatusText("Opened 1 document.");
+      } else {
+        setStatusText("Saved to My Uploads — close a column to open it.");
+      }
+      setPendingFile(null);
+      setOpen(false);
+    } catch (err) {
+      const message =
+        err instanceof UploadError
+          ? err.message
+          : "Could not upload this file. Please try again.";
+      setConsentError(message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleReadOnly() {
+    if (!pendingFile) return;
+    const file = pendingFile;
+    setUploading(true);
+    setConsentError(null);
+    try {
+      const local = await readLocalFileForReadingOnly(file);
+      if (freeColumnSlots(useDocumentStore.getState()) <= 0) {
+        setStatusText("No room for 1 document — close a column first.");
+        setPendingFile(null);
+        return;
+      }
+      addDocument(local.title, local.content, {
+        hasSkippedImages: local.hasSkippedImages,
+      });
+      setStatusText("Opened 1 document.");
+      setPendingFile(null);
+      setOpen(false);
+    } catch (err) {
+      setPendingFile(null);
+      setBlockedError(
+        err instanceof Error ? err.message : "Could not open this file.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    const validationError = validateSelectedFile(file);
+    if (validationError) {
+      setOpen(false);
+      setBlockedError(validationError);
+      return;
+    }
+
+    setOpen(false);
+    setConsentError(null);
+    if (ALLOW_LOCAL_AUTO_PERSISTENCE) {
+      await uploadAndOpen(file);
+      return;
+    }
+    setPendingFile(file);
+  }
+
+  async function handleDeleteUpload(entry: TEICatalogEntry) {
+    setDeletingId(entry.id);
+    try {
+      await deleteTEIDoc(entry.id);
+      setCatalogue((prev) => prev.filter((d) => d.id !== entry.id));
+      const columnId = teiDocumentId(entry.id);
+      if (useDocumentStore.getState().openDocuments.some((d) => d.id === columnId)) {
+        clearDocumentResults(columnId);
+        removeDocument(columnId);
+      }
+      setStatusText(`Deleted "${entry.title}".`);
+    } catch {
+      setStatusText("Could not delete this upload — please try again.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <div ref={ref} className="relative">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={ALLOWED_UPLOAD_ACCEPT}
+        className="hidden"
+        onChange={handleFileChange}
+      />
+
       <button
         type="button"
         className={open ? dropdownTriggerOpen : dropdownTriggerIdle}
@@ -191,7 +328,7 @@ export default function WorkPicker() {
                 ticked={ticked}
                 onTick={toggleTick}
                 isOpen={isOpen}
-                // A manuscript that cannot fit cannot be ticked: the refusal
+                // A version that cannot fit cannot be ticked: the refusal
                 // belongs where the choice is made, not in a message afterwards.
                 canTick={(id) => isOpen(id) || spend < freeSlots}
                 onOpenSelected={() => openDocs(ticked)}
@@ -199,7 +336,106 @@ export default function WorkPicker() {
               />
             ))
           )}
+
+          {/* My Uploads section (#227) */}
+          <div className="mt-1 border-t border-gray-200 pt-1">
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[#6B6B67]">
+                My Uploads
+              </span>
+              <button
+                type="button"
+                className={actionBtn}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                + Upload File
+              </button>
+            </div>
+
+            {isAuthenticated ? (
+              userUploads.length === 0 ? (
+                <p className="px-3 pb-2 text-xs text-gray-400">
+                  No saved uploads yet.
+                </p>
+              ) : (
+                <div className="pb-1">
+                  {userUploads.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 px-3 py-1 text-sm text-gray-700 hover:bg-[#F0EEE6]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openDocs([entry.id])}
+                        className="min-w-0 flex-1 truncate text-left cursor-pointer"
+                        title={entry.title}
+                      >
+                        {entry.title}
+                      </button>
+                      {isOpen(entry.id) && (
+                        <span className="shrink-0 text-xs text-gray-400">
+                          open
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Delete ${entry.title}`}
+                        title={`Delete ${entry.title}`}
+                        disabled={deletingId === entry.id}
+                        onClick={() => handleDeleteUpload(entry)}
+                        className="shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-400 cursor-pointer hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : (
+              <p className="px-3 pb-2 text-xs text-[#6B6B67]">
+                Open files locally to read, or{" "}
+                {inRouter ? (
+                  <Link
+                    to="/account/login"
+                    className="font-medium text-[#52524F] underline hover:text-[#3f3f3c]"
+                  >
+                    sign in
+                  </Link>
+                ) : (
+                  <a
+                    href="/account/login"
+                    className="font-medium text-[#52524F] underline hover:text-[#3f3f3c]"
+                  >
+                    sign in
+                  </a>
+                )}{" "}
+                to save and search.
+              </p>
+            )}
+          </div>
         </div>
+      )}
+
+      {pendingFile && (
+        <UploadConsentModal
+          file={pendingFile}
+          isAuthenticated={isAuthenticated}
+          busy={uploading}
+          error={consentError}
+          onEnableSearch={() => uploadAndOpen(pendingFile)}
+          onReadOnly={handleReadOnly}
+          onCancel={() => {
+            setPendingFile(null);
+            setConsentError(null);
+          }}
+        />
+      )}
+
+      {blockedError && (
+        <UploadErrorModal
+          message={blockedError}
+          onClose={() => setBlockedError(null)}
+        />
       )}
     </div>
   );
