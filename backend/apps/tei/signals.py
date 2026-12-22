@@ -45,6 +45,11 @@ def parse_on_save(sender, instance, **kwargs):
     # Guarded like the parse above, and for the same reason: a document whose
     # text parsed is worth keeping even if the register could not be updated
     # from it. What is lost is menu rows, which the next `reparse_tei` restores.
+    # User-owned uploads must never pollute the shared corpus-wide NameEntity
+    # register (#227). Only built-in corpus documents (owner=None) contribute.
+    if instance.owner_id is not None:
+        return
+
     try:
         register_names(name_index)
     except Exception as e:

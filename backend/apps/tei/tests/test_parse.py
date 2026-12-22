@@ -1,3 +1,6 @@
+import tempfile
+from pathlib import Path
+
 from django.conf import settings
 from django.test import TestCase
 from lxml import etree
@@ -105,6 +108,27 @@ class ParseTEIEntityTest(TestCase):
 
         with self.assertRaises(etree.XMLSyntaxError):
             parse_tei(xml)
+
+    def test_external_file_entity_is_not_resolved(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            secret_file = Path(tmpdir) / "secret.txt"
+            secret_file.write_text("TOPSECRETVALUE", encoding="utf-8")
+            xml = (
+                f'<?xml version="1.0"?>'
+                f'<!DOCTYPE TEI [<!ENTITY xxe SYSTEM "{secret_file.as_uri()}">]>'
+                f'<TEI xmlns="http://www.tei-c.org/ns/1.0">'
+                f"<text><body><p>before &xxe; after</p></body></text>"
+                f"</TEI>"
+            ).encode("utf-8")
+
+            try:
+                tree, _, word_array = parse_tei(xml)
+            except etree.XMLSyntaxError:
+                return
+
+            words = [w["w"] for w in word_array]
+            self.assertNotIn("TOPSECRETVALUE", words)
+            self.assertNotIn("TOPSECRETVALUE", str(tree))
 
 
 class ParseBuiltInCorpusTest(TestCase):

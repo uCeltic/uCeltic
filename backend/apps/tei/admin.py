@@ -53,8 +53,8 @@ class WorkAdmin(admin.ModelAdmin):
 #admin panel fields display and readonly fields
 @admin.register(TEIDocument)
 class TEIDocumentAdmin(admin.ModelAdmin):
-    list_display = ['title', 'work', 'language', 'uploaded_by', 'created_at']
+    list_display = ['title', 'work', 'language', 'owner', 'uploaded_by', 'created_at']
     # Assigning the corpus's existing documents to their work is done from here.
-    list_filter = ['work']
+    list_filter = ['work', 'owner']
     autocomplete_fields = ['work']
     readonly_fields = ['parsed_json', 'meta', 'created_at', 'updated_at']

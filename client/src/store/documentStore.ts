@@ -59,7 +59,11 @@ interface DocumentStore {
   setOpenDocuments: (documents: Document[]) => void;
   setVisibleDocumentIds: (ids: DocumentId[]) => void;
   setActiveDocumentId: (id: DocumentId | null) => void;
-  addDocument: (title: string, content: string) => void;
+  addDocument: (
+    title: string,
+    content: string,
+    options?: { hasSkippedImages?: boolean },
+  ) => void;
   addTEIDocument: (doc: TEIDoc) => void;
   openManuscript: (id: ManuscriptId) => void;
   closeManuscript: (id: ManuscriptId) => void;
@@ -246,7 +250,7 @@ export const useDocumentStore = create<DocumentStore>((set) => ({
   // Add a plain text document to the workspace.
   // This is separate from addTEIDocument because text documents store content
   // as a string, while TEI documents store a parsed TEIDoc object.
-  addDocument: (title, content) =>
+  addDocument: (title, content, options) =>
     set((state) => {
       if (freeColumnSlots(state) <= 0) {
         return state;
@@ -259,6 +263,7 @@ export const useDocumentStore = create<DocumentStore>((set) => ({
         title,
         format: "txt",
         content,
+        ...(options?.hasSkippedImages ? { hasSkippedImages: true } : {}),
       };
 
       logDocEvent("document_opened", id, title);
