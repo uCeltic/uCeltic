@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "./authStore";
+import { useRuntimeStore } from "./runtimeStore";
 import * as auth from "../api/auth";
 import { AuthError } from "../api/auth";
 
@@ -17,7 +18,10 @@ beforeEach(() => {
   resetStore();
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
+  vi.restoreAllMocks();
+});
 
 describe("probing the session on app load", () => {
   it("starts in 'unknown', so the UI can hold off on claiming either way", () => {
@@ -135,5 +139,12 @@ describe("the pre-use questionnaire (#67, ADR-0007)", () => {
     await useAuthStore.getState().signIn("someone-else@example.com", "pw");
 
     expect(useAuthStore.getState().shouldShowQuestionnaire()).toBe(true);
+  });
+
+  it("never shows in desktop mode even when unresolved (#230)", () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+    useAuthStore.setState({ status: "authenticated", user: USER, questionnaireResolved: false });
+
+    expect(useAuthStore.getState().shouldShowQuestionnaire()).toBe(false);
   });
 });

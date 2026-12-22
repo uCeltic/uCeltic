@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import QuestionnaireModal from "./QuestionnaireModal";
 import { useAuthStore } from "../../store/authStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import * as questionnaireApi from "../../api/questionnaire";
 import { QuestionnaireError } from "../../api/questionnaire";
 
@@ -19,7 +20,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
+  vi.restoreAllMocks();
+});
 
 describe("QuestionnaireModal", () => {
   it("shows for an anonymous visitor too (ADR-0007)", () => {
@@ -108,5 +112,17 @@ describe("QuestionnaireModal", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save.");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("renders nothing and does not fetch questions in desktop mode (#230)", () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+    const fetchSpy = vi
+      .spyOn(questionnaireApi, "fetchQuestionnaire")
+      .mockResolvedValue(DEFINITION);
+
+    const { container } = render(<QuestionnaireModal />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

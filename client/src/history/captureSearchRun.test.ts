@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureSearchRun } from "./captureSearchRun";
 import { saveSearchHistoryEntry } from "../api/searchHistory";
 import { useAuthStore } from "../store/authStore";
 import { useDocumentStore } from "../store/documentStore";
+import { useRuntimeStore } from "../store/runtimeStore";
 import type { SearchRun } from "../store/searchStore";
 import type { Document } from "../types/document";
 import type { SearchResult } from "../types/search";
@@ -59,6 +60,7 @@ function run(overrides: Partial<SearchRun> = {}): SearchRun {
 
 beforeEach(() => {
   mockedSave.mockReset();
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
   useAuthStore.setState({
     status: "authenticated",
     user: { email: "reader@example.com" } as never,
@@ -67,6 +69,10 @@ beforeEach(() => {
     openDocuments: [LU, YBL],
     visibleDocumentIds: [LU.id, YBL.id],
   });
+});
+
+afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
 });
 
 describe("captureSearchRun", () => {
@@ -171,5 +177,17 @@ describe("captureSearchRun", () => {
     expect(mockedSave.mock.calls[0][0].versions).toEqual([
       { title: "The Yellow Book of Lecan", hits: [] },
     ]);
+  });
+
+  it("captures search history in desktop mode without waiting on auth login (#230)", () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+    useAuthStore.setState({ status: "unknown", user: null });
+
+    captureSearchRun(run(), {
+      "doc-tei-1": [hit("ro gab", 0.1)],
+      "doc-tei-2": [],
+    });
+
+    expect(mockedSave).toHaveBeenCalledOnce();
   });
 });

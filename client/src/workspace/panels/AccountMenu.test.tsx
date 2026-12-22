@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import AccountMenu from "./AccountMenu";
 import { useAuthStore } from "../../store/authStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSearchStore } from "../../store/searchStore";
 import * as auth from "../../api/auth";
@@ -21,10 +22,14 @@ function renderMenu() {
 }
 
 beforeEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
   useAuthStore.setState({ status: "anonymous", user: null });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
+  vi.restoreAllMocks();
+});
 
 describe("AccountMenu", () => {
   it("offers a signed-out visitor a way in", () => {
@@ -126,5 +131,23 @@ describe("AccountMenu", () => {
       ]),
     );
     expect(useSearchStore.getState().resultsByDocument["doc-tei-99"]).toBeUndefined();
+  });
+
+  it("hides sign-in, email, profile, and sign-out and links directly to Search History in desktop mode (#230)", () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+    useAuthStore.setState({
+      status: "authenticated",
+      user: { id: 1, email: "local_researcher@uceltic.local" },
+    });
+
+    renderMenu();
+
+    expect(
+      screen.getByRole("menuitem", { name: /search history/i }),
+    ).toHaveAttribute("href", "/history");
+    expect(screen.queryByText(/local_researcher/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /profile/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /sign out/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /sign in/i })).not.toBeInTheDocument();
   });
 });

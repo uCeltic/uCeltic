@@ -8,6 +8,7 @@ import {
   type SearchHistoryVersion,
 } from "../../api/searchHistory";
 import { matchPercentage } from "../../history/matchPercentage";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { FormError } from "./AccountShell";
 
 /** The quiet control every per-entry action wears: a history entry is the user's to keep
@@ -139,7 +140,12 @@ function HistoryEntry({
  * durable copy, so an entry that is still in the store must never look gone: the screen
  * changes only once the server says the row is gone, and a failure says so.
  */
-export default function SearchHistorySection() {
+export default function SearchHistorySection({
+  headingLevel = "h2",
+}: {
+  headingLevel?: "h1" | "h2";
+} = {}) {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const [entries, setEntries] = useState<StoredSearchHistoryEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   // One slot for whichever act last failed: only one runs at a time, and two
@@ -221,10 +227,20 @@ export default function SearchHistorySection() {
     }
   }
 
+  const Heading = headingLevel;
+
   return (
     <section>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold text-[#52524F]">Search history</h2>
+        <Heading
+          className={
+            headingLevel === "h1"
+              ? "text-lg font-semibold text-[#52524F]"
+              : "text-sm font-semibold text-[#52524F]"
+          }
+        >
+          Search history
+        </Heading>
         {/* Only offered when there is something to clear: a button that would remove
             nothing is a question with one answer. */}
         {entries !== null && entries.length > 0 && (
@@ -251,7 +267,9 @@ export default function SearchHistorySection() {
         </div>
       ) : entries === null ? null : entries.length === 0 ? (
         <p className="mt-2 text-sm text-[#6B6B67]">
-          Searches you run while signed in will appear here — your most recent 50.
+          {desktopMode
+            ? "Searches you run will appear here — your most recent 50."
+            : "Searches you run while signed in will appear here — your most recent 50."}
         </p>
       ) : (
         <ul className="mt-2">

@@ -6,6 +6,7 @@ import {
 import { toWireParams } from "../api/searchParams";
 import { useAuthStore } from "../store/authStore";
 import { useDocumentStore } from "../store/documentStore";
+import { useRuntimeStore } from "../store/runtimeStore";
 import type { SearchRun } from "../store/searchStore";
 import type { DocumentId } from "../types/document";
 import type { SearchResult } from "../types/search";
@@ -30,9 +31,15 @@ export function captureSearchRun(
   run: SearchRun,
   resultsByDocument: Record<DocumentId, SearchResult[]>,
 ): void {
-  // Signed-in only: an anonymous visitor keeps no history, and `unknown` means the
-  // session probe has not answered yet — not a reason to guess (ADR-0004).
-  if (useAuthStore.getState().status !== "authenticated") return;
+  // Signed-in only on web: an anonymous visitor keeps no history, and `unknown` means
+  // the session probe has not answered yet (ADR-0004). In desktop mode the backend
+  // auto-authenticates as `local_researcher`, so local history is always enabled (#230).
+  if (
+    !useRuntimeStore.getState().desktopMode &&
+    useAuthStore.getState().status !== "authenticated"
+  ) {
+    return;
+  }
 
   const { openDocuments } = useDocumentStore.getState();
   const versions = run.columns

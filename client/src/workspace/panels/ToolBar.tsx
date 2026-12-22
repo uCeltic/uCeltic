@@ -1,7 +1,9 @@
+import { Link } from "react-router-dom";
 import {
   useDocumentStore,
   getSearchableDocuments,
 } from "../../store/documentStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import AdvancedSearchPopover from "./AdvancedSearchPopover";
 import TagFilterButton from "./TagFilterButton";
 import ClearMenu from "./ClearMenu";
@@ -11,9 +13,10 @@ import HamburgerMenu from "./HamburgerMenu";
 import {
   secondaryBtn,
   toggleOnBtn,
+  toolbarLabelFirstToGo,
   toolbarLabelLastToGo,
 } from "./buttonStyles";
-import { SearchIcon, SpinnerIcon } from "./icons";
+import { HistoryIcon, SearchIcon, SpinnerIcon } from "./icons";
 import { selectAnySearching, useSearchStore } from "../../store/searchStore";
 import { useTourStore } from "../../store/tourStore";
 
@@ -29,6 +32,7 @@ export default function ToolBar() {
   const markQuerySource = useSearchStore((s) => s.markQuerySource);
   const visibleDocumentIds = useDocumentStore((s) => s.visibleDocumentIds);
   const startTour = useTourStore((s) => s.start);
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
 
   return (
     <header className="relative z-10 flex items-center justify-between gap-4 border-b border-[#D8D4C3] bg-[#E8E3CE] px-4 py-1 shadow-[0_1px_3px_rgba(82,82,79,0.08)]">
@@ -88,6 +92,18 @@ export default function ToolBar() {
       {/* Manuscripts opener stays top-level; low-frequency controls live in the menu (#123) */}
       <div className="flex items-center gap-2">
         <ManuscriptPicker />
+
+        {desktopMode && (
+          <Link
+            to="/history"
+            aria-label="Search History"
+            title="Search History"
+            className={secondaryBtn}
+          >
+            <HistoryIcon />
+            <span className={toolbarLabelFirstToGo}>History</span>
+          </Link>
+        )}
 
         {/* Re-opens the onboarding tour on demand; icon-only, so it stays compact
             at every breakpoint (#125). */}
