@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import EntryNotice from './components/EntryNotice'
 import LandingPage from './pages/LandingPage'
 import WorkspacePage from './pages/WorkspacePage'
+import GuidePage from './pages/GuidePage'
 import LoginPage from './pages/account/LoginPage'
 import SignupPage from './pages/account/SignupPage'
 import CheckEmailPage from './pages/account/CheckEmailPage'
@@ -44,6 +45,7 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/workspace" element={<WorkspacePage />} />
+        <Route path="/guide" element={<GuidePage />} />
 
         {/* /account/* — the paths allauth puts in its emails are fixed by the backend's
             HEADLESS_FRONTEND_URLS (#64); these routes are where those links land. */}

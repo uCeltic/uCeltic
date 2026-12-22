@@ -34,19 +34,20 @@ def match_percentage(score):
 
 
 def _parameters(entry):
-    """The four knobs on one line each, in the order the popover stacks them.
+    """The four knobs on one line each, in the order the popover stacks them (#233).
 
     Under the names the user tuned them by on the Advanced Search popover, never the wire
     names the model stores them under: someone reading the file months later recognises
-    "Match Length", not `window_size_ratio`. That one is also converted back to the
-    percentage the slider showed — 1.3 was 130 on screen — and rounded, because the float
-    that survives a round trip through JSON is 130.00000000000003.
+    "Minimum Similarity" and "Window Length", not `dissimilarity_threshold` or
+    `window_size_ratio`. Both percentages are rounded cleanly because floats that survive
+    a round trip through JSON can carry trailing drift (e.g. 130.00000000000003).
     """
+    step_unit = "word" if entry.step_size == 1 else "words"
     return [
-        f"Match Length: {round(entry.window_size_ratio * 100)}%",
-        f"Precision: {entry.step_size}",
-        f"Dissimilarity Score: {entry.dissimilarity_threshold:.2f}",
-        f"Top K Results: {entry.top_k}",
+        f"Minimum Similarity: {match_percentage(entry.dissimilarity_threshold)}",
+        f"Window Length: {round(entry.window_size_ratio * 100)}%",
+        f"Scan Step: Every {entry.step_size} {step_unit}",
+        f"Max Results per Text: {entry.top_k}",
     ]
 
 

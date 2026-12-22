@@ -34,14 +34,14 @@
 
   **Canonical default: `1.3`** (i.e. 130%). **Canonical range: `0.1`–`10.0`**
   (i.e. 10 %–1000 %) — the backend request DTO rejects anything outside it with
-  a 400. On the frontend the Match Length slider's own bounds are what keep
+  a 400. On the frontend the Window Length slider's own bounds are what keep
   requests inside that range; nothing clamps a ratio downstream of the control.
 
   Aligned across all layers:
 
   | Layer | Location | Value |
   | --- | --- | --- |
-  | UI control "Match Length" | `client/src/workspace/panels/AdvancedSearchPopover.tsx` | slider
+  | UI control "Window Length" | `client/src/workspace/panels/AdvancedSearchPopover.tsx` | slider
   10–300 %, reset → 130 |
   | Frontend store (initial) | `client/src/store/searchStore.ts` | `matchLength: 130` → ratio
   `1.3` |
@@ -51,7 +51,7 @@
   | Backend service | `backend/apps/search/services/run_search.py` | `window_size_ratio: float =
   1.3` |
 
-  ### Match Length (UI term)
+  ### Window Length (UI term; formerly "Match Length")
 
   The user-facing name for `window_size_ratio`, shown as a percentage:
   `ratio = matchLength / 100`. So **100 % means the window equals the query
@@ -60,9 +60,18 @@
   The slider therefore starts at 10 %, not 0 %: positions below that map to a
   ratio the API rejects, and every search made from them failed (issue #120).
 
+  The other three Advanced popover controls follow the same plain-language
+  convention (#233): **Minimum Similarity** (`0–100 %`, mapped to
+  `dissimilarity_threshold = (100 - similarityPct) / 100`), **Scan Step**
+  (`Every 1 word`–`Every 10 words`, mapped to `step_size`), and **Max Results
+  per Text** (`1–20`, mapped to `top_k`), sitting directly beneath three
+  presets (**Strict** `80%/100%/1/10`, **Balanced** `50%/130%/1/10`,
+  **Flexible** `40%/160%/1/10`).
+
   History: see issue #19 — defaults previously disagreed across layers
   (`0.5` / `1.0` / `1.2` / `1.3`), and the backend `1.3` was dead code because
-  the client always sent a value. Canonicalised to `1.3` everywhere.
+  the client always sent a value. Canonicalised to `1.3` everywhere. Renamed
+  from "Match Length" in #233 alongside the other three sliders.
 
   ### Search Run
 
@@ -89,7 +98,8 @@
 
   One column's search, recorded in full at the moment it is fired: the query,
   its Query Origin (`typed` / `selection`), the excluded source document, and
-  the four parameters (Match Length, precision, dissimilarity, top-k). Kept per
+  the four parameters (Minimum Similarity, Window Length, Scan Step, Max
+  Results per Text). Kept per
   column in `lastAttemptByDocument` so a failed column's **Retry** re-runs *that
   search*, not a fresh one assembled from current state — a selection search's
   query exists nowhere else (ADR-0008), and the search bar and sliders may have
@@ -128,8 +138,8 @@
   leaves unanswerable by design.
 
   **Self-contained text.** An entry holds **no foreign key to any TEI Document**:
-  the query, the timestamp, the four parameters (Match Length, precision,
-  dissimilarity, top-k), each open **Version**'s title, and each column's hits
+  the query, the timestamp, the four parameters (Minimum Similarity, Window
+  Length, Scan Step, Max Results per Text), each open **Version**'s title, and each column's hits
   (the matched snippet and its score) are all frozen as text at capture time. A
   Document later renamed or deleted leaves the entry whole — there is nothing to
   jump back to and nothing that can break.
@@ -201,7 +211,7 @@
 
   A single, semantically meaningful user action, recorded for the behavior-logging
   study — *not* a raw click or scroll. One event maps to one interpretable intent
-  (e.g. "ran a search", "changed Match Length", "opened a document"). The closed set
+  (e.g. "ran a search", "changed Window Length", "opened a document"). The closed set
   of event types is the canonical taxonomy; anything not in that set is not logged.
   _Avoid_: log line, click, hit (a search "hit" is a result, not an event).
 
