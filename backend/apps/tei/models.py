@@ -78,6 +78,11 @@ class TEIDocument(models.Model):
     # register is aggregated from these rather than incremented as files arrive.
     name_index = models.JSONField(blank=True, null=True)
     has_skipped_images = models.BooleanField(default=False)
+    # Stable filename key + SHA-256 content hash for desktop built-in corpus
+    # auto-sync (#229). Null/blank for web admin uploads and user uploads so
+    # sync only manages built-in corpus rows and never touches user data.
+    builtin_key = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    builtin_sha256 = models.CharField(max_length=64, blank=True, default="")
     uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

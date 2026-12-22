@@ -9,3 +9,8 @@ class ProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = Profile
         fields = ["email", "display_name"]
+
+
+class HealthResponseSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    desktop_mode = serializers.BooleanField()
