@@ -22,7 +22,7 @@ permissions:
 jobs:
   build-macos:
     name: Desktop macOS (Apple Silicon arm64)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
