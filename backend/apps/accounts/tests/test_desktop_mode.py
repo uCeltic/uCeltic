@@ -1,9 +1,11 @@
 """Tests for desktop offline standalone mode (#229): settings profile,
 /api/health/, SQLite WAL, single-user auto-authentication, and SPA serving.
 """
+import contextlib
 import json
 import os
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -11,6 +13,25 @@ from pathlib import Path
 
 from django.conf import settings
 from django.test import TestCase, override_settings
+
+
+def _clean_subprocess_env(home_dir: Path | str, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Build a stripped subprocess env that stays Windows-safe (preserves Winsock
+    system vars while stripping DB_PASSWORD, SECRET_KEY, and EMAIL_HOST).
+    """
+    env: dict[str, str] = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(home_dir),
+        "USERPROFILE": str(home_dir),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    for win_var in ("SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT"):
+        val = os.environ.get(win_var)
+        if val is not None:
+            env[win_var] = val
+    if extra:
+        env.update(extra)
+    return env
 
 
 class DesktopSettingsHelpersTests(TestCase):
@@ -67,6 +88,31 @@ class DesktopSettingsHelpersTests(TestCase):
             key_file = data_dir / ".secret_key"
             self.assertTrue(key_file.is_file())
             self.assertEqual(key_file.read_text(encoding="utf-8").strip(), first)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
+
+    def test_load_or_create_secret_key_recovers_from_empty_file_atomically(self):
+        from config.desktop import load_or_create_secret_key
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            key_file = data_dir / ".secret_key"
+            key_file.write_text("", encoding="utf-8")
+
+            recovered = load_or_create_secret_key(data_dir)
+            self.assertGreaterEqual(len(recovered), 32)
+            self.assertEqual(key_file.read_text(encoding="utf-8").strip(), recovered)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
+
+    def test_build_desktop_csrf_trusted_origins_includes_ipv6_loopback(self):
+        from config.desktop import build_desktop_csrf_trusted_origins
+
+        origins = build_desktop_csrf_trusted_origins([], port=18432)
+        self.assertIn("http://[::1]", origins)
+        self.assertIn("http://[::1]:18432", origins)
+        self.assertIn("http://127.0.0.1:18432", origins)
+        self.assertIn("http://localhost:18432", origins)
 
 
 class DesktopSettingsSubprocessTests(TestCase):
@@ -77,14 +123,14 @@ class DesktopSettingsSubprocessTests(TestCase):
     def test_desktop_mode_settings_configure_sqlite_wal_locmem_and_loopback(self):
         backend_dir = Path(settings.BASE_DIR)
         with tempfile.TemporaryDirectory() as tmp:
-            env = {
-                "PATH": os.environ.get("PATH", ""),
-                "HOME": tmp,
-                "DESKTOP_MODE": "true",
-                "UCELTIC_DATA_DIR": tmp,
-                "UCELTIC_DESKTOP_PORT": "18432",
-                "PYTHONDONTWRITEBYTECODE": "1",
-            }
+            env = _clean_subprocess_env(
+                tmp,
+                {
+                    "DESKTOP_MODE": "true",
+                    "UCELTIC_DATA_DIR": tmp,
+                    "UCELTIC_DESKTOP_PORT": "18432",
+                },
+            )
             probe = """
 import json
 import django
@@ -152,7 +198,9 @@ print(json.dumps({
             # Persisted secret key lives inside UCELTIC_DATA_DIR
             self.assertTrue((Path(tmp) / ".secret_key").is_file())
             # SQLite DB was actually created inside UCELTIC_DATA_DIR
-            with sqlite3.connect(Path(tmp) / "uceltic.sqlite3") as conn:
+            with contextlib.closing(
+                sqlite3.connect(Path(tmp) / "uceltic.sqlite3")
+            ) as conn:
                 mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
                 self.assertEqual(mode.lower(), "wal")
 
@@ -382,29 +430,44 @@ class DesktopSPAViewTests(TestCase):
             with override_settings(DESKTOP_CLIENT_DIST=dist):
                 for route in ("/", "/workspace", "/guide"):
                     resp = view(factory.get(route))
-                    self.assertEqual(resp.status_code, 200)
-                    self.assertIn("text/html", resp["Content-Type"])
-                    body = b"".join(resp.streaming_content).decode("utf-8")
-                    self.assertIn('id="root"', body)
+                    try:
+                        self.assertEqual(resp.status_code, 200)
+                        self.assertIn("text/html", resp["Content-Type"])
+                        self.assertEqual(resp.get("Cache-Control"), "no-cache")
+                        body = b"".join(resp.streaming_content).decode("utf-8")
+                        self.assertIn('id="root"', body)
+                    finally:
+                        resp.close()
 
                 js_resp = view(factory.get("/assets/bundle.js"))
-                self.assertEqual(js_resp.status_code, 200)
-                self.assertIn("javascript", js_resp["Content-Type"])
-                self.assertEqual(
-                    b"".join(js_resp.streaming_content).decode("utf-8"),
-                    "window.__ok = true;",
-                )
+                try:
+                    self.assertEqual(js_resp.status_code, 200)
+                    self.assertIn("javascript", js_resp["Content-Type"])
+                    self.assertEqual(
+                        b"".join(js_resp.streaming_content).decode("utf-8"),
+                        "window.__ok = true;",
+                    )
+                finally:
+                    js_resp.close()
 
                 css_resp = view(factory.get("/assets/style.css"))
-                self.assertEqual(css_resp.status_code, 200)
-                self.assertIn("text/css", css_resp["Content-Type"])
-                b"".join(css_resp.streaming_content)
+                try:
+                    self.assertEqual(css_resp.status_code, 200)
+                    self.assertIn("text/css", css_resp["Content-Type"])
+                    b"".join(css_resp.streaming_content)
+                finally:
+                    css_resp.close()
 
-                with self.assertRaises(Http404):
-                    view(factory.get("/assets/missing.js"))
-
-                with self.assertRaises(Http404):
-                    view(factory.get("/../secret.txt"))
+                for bad_path in (
+                    "/assets/missing.js",
+                    "/../secret.txt",
+                    r"/\\attacker\share\file.txt",
+                    r"/assets\bundle.js",
+                    "/assets/bad\x00.js",
+                    "/C:/Windows/win.ini",
+                ):
+                    with self.assertRaises(Http404, msg=f"Expected 404 for {bad_path!r}"):
+                        view(factory.get(bad_path))
 
             # Missing dist directory returns clear 503
             with override_settings(DESKTOP_CLIENT_DIST=tmp_path / "nonexistent"):
@@ -443,11 +506,7 @@ class DesktopServerSmokeTests(TestCase):
     ) -> tuple[subprocess.Popen, str]:
         backend_dir = Path(settings.BASE_DIR)
         server_script = backend_dir / "desktop_server.py"
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": str(data_dir),
-            "PYTHONDONTWRITEBYTECODE": "1",
-        }
+        env = _clean_subprocess_env(data_dir)
         proc = subprocess.Popen(
             [
                 sys.executable,
@@ -702,7 +761,9 @@ class DesktopServerSmokeTests(TestCase):
                 self._stop_server(proc2)
 
             # SQLite DB uses WAL mode inside data_dir
-            with sqlite3.connect(data_dir / "uceltic.sqlite3") as conn:
+            with contextlib.closing(
+                sqlite3.connect(data_dir / "uceltic.sqlite3")
+            ) as conn:
                 mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
                 self.assertEqual(mode.lower(), "wal")
 
@@ -712,3 +773,35 @@ class DesktopServerSmokeTests(TestCase):
             after_snapshot,
             msg="Desktop runtime must not create or modify any file inside BASE_DIR",
         )
+
+    def test_desktop_server_rejects_non_loopback_host(self):
+        from desktop_server import validate_loopback_host
+
+        for ok_host in ("127.0.0.1", "localhost", "::1", "[::1]"):
+            self.assertTrue(validate_loopback_host(ok_host))
+
+        for bad_host in ("0.0.0.0", "::", "192.168.1.50", "example.com"):
+            with self.assertRaises(ValueError):
+                validate_loopback_host(bad_host)
+
+        backend_dir = Path(settings.BASE_DIR)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(backend_dir / "desktop_server.py"),
+                    "--host",
+                    "0.0.0.0",
+                    "--port",
+                    "0",
+                    "--data-dir",
+                    tmp,
+                ],
+                cwd=backend_dir,
+                env=_clean_subprocess_env(tmp),
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("loopback", (result.stdout + result.stderr).lower())

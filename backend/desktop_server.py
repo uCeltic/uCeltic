@@ -12,6 +12,7 @@ Starts uCeltic in DESKTOP_MODE=true using Waitress (Windows + macOS):
    detection.
 """
 import argparse
+import ipaddress
 import os
 from pathlib import Path
 import signal
@@ -66,13 +67,40 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def validate_loopback_host(host: str) -> str:
+    """Ensure the desktop server only ever binds to a loopback interface.
+
+    Desktop mode auto-authenticates every request as `local_researcher` without
+    login, so binding to 0.0.0.0 or a LAN address would expose single-user
+    access on the network.
+    """
+    stripped = host.strip()
+    if stripped.lower() == "localhost":
+        return stripped
+    bare = stripped[1:-1] if stripped.startswith("[") and stripped.endswith("]") else stripped
+    try:
+        addr = ipaddress.ip_address(bare)
+    except ValueError as exc:
+        raise ValueError(
+            f"Refusing to bind desktop server to non-loopback host {host!r}; "
+            "use 127.0.0.1, ::1, or localhost."
+        ) from exc
+    if not addr.is_loopback:
+        raise ValueError(
+            f"Refusing to bind desktop server to non-loopback host {host!r}; "
+            "use 127.0.0.1, ::1, or localhost."
+        )
+    return bare
+
+
 def _bind_loopback_socket(host: str, port: int) -> tuple[socket.socket, int]:
     """Bind the TCP socket upfront so ephemeral port 0 has no TOCTOU race."""
-    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    validated_host = validate_loopback_host(host)
+    family = socket.AF_INET6 if ":" in validated_host else socket.AF_INET
     sock = socket.socket(family, socket.SOCK_STREAM)
     if os.name != "nt" and port != 0:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind((host, port))
+    sock.bind((validated_host, port))
     actual_port = sock.getsockname()[1]
     return sock, actual_port
 
@@ -97,7 +125,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.path.insert(0, str(BACKEND_DIR))
 
     # Bind before django.setup() so CSRF_TRUSTED_ORIGINS gets the exact port.
-    sock, actual_port = _bind_loopback_socket(args.host, args.port)
+    try:
+        validated_host = validate_loopback_host(args.host)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    sock, actual_port = _bind_loopback_socket(validated_host, args.port)
 
     os.environ["DESKTOP_MODE"] = "true"
     os.environ["UCELTIC_DESKTOP_PORT"] = str(actual_port)
@@ -135,14 +169,15 @@ def main(argv: list[str] | None = None) -> int:
         raise
 
     def _handle_shutdown(signum, frame):
-        server.close()
+        # Raise SystemExit and let the `finally: server.close()` block below
+        # perform teardown cleanly outside the signal handler context.
         raise SystemExit(0)
 
     signal.signal(signal.SIGINT, _handle_shutdown)
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, _handle_shutdown)
 
-    host_display = f"[{args.host}]" if ":" in args.host else args.host
+    host_display = f"[{validated_host}]" if ":" in validated_host else validated_host
     print(f"UCELTIC_READY http://{host_display}:{actual_port}", flush=True)
 
     try:

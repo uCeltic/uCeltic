@@ -256,3 +256,28 @@ class BuiltinCorpusSyncTests(TestCase):
         after = TEIDocument.objects.get(pk=before.pk)
         self.assertEqual(after.builtin_sha256, before.builtin_sha256)
         self.assertEqual(after.title, before.title)
+
+    def test_well_formed_non_tei_xml_update_preserves_existing_valid_doc(self):
+        from apps.tei.services.builtin_sync import sync_builtin_corpus
+
+        self._write_corpus_file("AcS_test.tei.xml", ACS_SAMPLE_V1)
+        sync_builtin_corpus(self.corpus_path)
+        before = TEIDocument.objects.get(builtin_key="AcS_test.tei.xml")
+        before_file_path = before.xml_file.path
+        before_parsed_json = before.parsed_json
+        before_word_array = before.word_array
+
+        # Overwrite with well-formed XML whose root is NOT <TEI>/<teiCorpus>
+        self._write_corpus_file("AcS_test.tei.xml", "<doc><p>not tei</p></doc>")
+        with self.captureOnCommitCallbacks(execute=True):
+            result = sync_builtin_corpus(self.corpus_path)
+
+        self.assertEqual(result.failed, 1)
+        self.assertEqual(result.updated, 0)
+        after = TEIDocument.objects.get(pk=before.pk)
+        self.assertEqual(after.builtin_sha256, before.builtin_sha256)
+        self.assertEqual(after.title, before.title)
+        self.assertEqual(after.parsed_json, before_parsed_json)
+        self.assertEqual(after.word_array, before_word_array)
+        self.assertEqual(after.xml_file.path, before_file_path)
+        self.assertTrue(os.path.exists(before_file_path))

@@ -70,10 +70,24 @@ class DesktopSPAView(View):
 
         rel_path = request.path_info.lstrip("/")
         if rel_path:
-            candidate = (dist_dir / rel_path).resolve()
-            if not candidate.is_relative_to(dist_dir):
+            # Reject backslashes (Windows UNC/SMB probes), null bytes, drive
+            # letters / NTFS ADS colons, and traversal segments BEFORE touching
+            # the filesystem (#229).
+            if "\\" in rel_path or "\x00" in rel_path:
                 raise Http404("Invalid path")
-            if candidate.is_file():
+            segments = rel_path.split("/")
+            if any(seg == ".." or ":" in seg for seg in segments):
+                raise Http404("Invalid path")
+
+            try:
+                candidate = (dist_dir / rel_path).resolve()
+                if not candidate.is_relative_to(dist_dir):
+                    raise Http404("Invalid path")
+                is_file = candidate.is_file()
+            except (OSError, ValueError) as exc:
+                raise Http404("Invalid path") from exc
+
+            if is_file:
                 return FileResponse(
                     candidate.open("rb"),
                     content_type=_guess_content_type(candidate),
@@ -83,7 +97,9 @@ class DesktopSPAView(View):
             if rel_path.startswith("assets/") or candidate.suffix.lower() in _STATIC_ASSET_EXTENSIONS:
                 raise Http404("Asset not found")
 
-        return FileResponse(
+        response = FileResponse(
             index_file.open("rb"),
             content_type="text/html; charset=utf-8",
         )
+        response["Cache-Control"] = "no-cache"
+        return response

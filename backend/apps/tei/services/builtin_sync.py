@@ -25,6 +25,7 @@ from django.db import transaction
 from lxml import etree
 
 from ..models import TEIDocument, Work
+from .parse import make_xml_parser, parse_tei
 
 logger = logging.getLogger(__name__)
 
@@ -53,13 +54,7 @@ def _extract_header_info(raw_bytes: bytes, fallback_title: str) -> tuple[str, st
     Raises `etree.XMLSyntaxError` on malformed XML so sync never overwrites a
     valid built-in document with corrupt input.
     """
-    parser = etree.XMLParser(
-        resolve_entities=False,
-        no_network=True,
-        load_dtd=False,
-        huge_tree=False,
-    )
-    root = etree.fromstring(raw_bytes, parser=parser)
+    root = etree.fromstring(raw_bytes, parser=make_xml_parser(resolve_entities=False))
     language = (
         root.attrib.get(XML_LANG_ATTR) or root.attrib.get("lang") or ""
     ).strip()
@@ -129,8 +124,12 @@ def sync_builtin_corpus(corpus_dir: Path | str | None = None) -> SyncSummary:
             title, language = _extract_header_info(
                 raw_bytes, fallback_title=file_path.stem
             )
-        except etree.XMLSyntaxError as exc:
-            logger.error("Built-in TEI sync skipped malformed XML %s: %s", key, exc)
+            # Pre-validate with the full TEI parser before mutating DB or disk
+            # so a well-formed non-TEI or unparseable V2 never leaves an existing
+            # V1 row with stale parsed_json and V2's hash/file (#229).
+            parse_tei(raw_bytes)
+        except (etree.XMLSyntaxError, ValueError) as exc:
+            logger.error("Built-in TEI sync skipped invalid XML %s: %s", key, exc)
             summary.failed += 1
             continue
         work = _resolve_work(key, acallam_work)

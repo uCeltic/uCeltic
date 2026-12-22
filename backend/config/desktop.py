@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import tempfile
 
 APP_DIR_NAME = "uCeltic"
 SECRET_KEY_FILENAME = ".secret_key"
@@ -16,6 +17,7 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 DEFAULT_LOOPBACK_ORIGINS = (
     "http://127.0.0.1",
     "http://localhost",
+    "http://[::1]",
     "http://127.0.0.1:8000",
     "http://localhost:8000",
     "http://127.0.0.1:5173",
@@ -50,17 +52,42 @@ def resolve_data_dir(
 
 
 def load_or_create_secret_key(data_dir: Path) -> str:
-    """Read or lazily generate a persistent SECRET_KEY inside the desktop data dir."""
+    """Read or atomically create a persistent 0o600 SECRET_KEY in data_dir."""
     data_dir.mkdir(parents=True, exist_ok=True)
     key_path = data_dir / SECRET_KEY_FILENAME
+    generated = secrets.token_urlsafe(50)
 
-    if key_path.is_file():
+    # Atomically create with 0o600 permissions so there is never a
+    # world-readable window on POSIX and concurrent first launches cannot race.
+    try:
+        fd = os.open(
+            key_path,
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+            0o600,
+        )
+    except FileExistsError:
         existing = key_path.read_text(encoding="utf-8").strip()
         if existing:
             return existing
+        # Recover cleanly from an empty file via a 0o600 temp file + atomic replace.
+        tmp_fd, tmp_name = tempfile.mkstemp(prefix=".secret_key.", dir=data_dir)
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
+                fh.write(generated)
+            if os.name != "nt":
+                try:
+                    tmp_path.chmod(0o600)
+                except OSError:
+                    pass
+            os.replace(tmp_path, key_path)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return generated
 
-    generated = secrets.token_urlsafe(50)
-    key_path.write_text(generated, encoding="utf-8")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(generated)
     if os.name != "nt":
         try:
             key_path.chmod(0o600)
@@ -88,7 +115,11 @@ def build_desktop_csrf_trusted_origins(
     if port is not None and str(port).strip().isdigit():
         port_str = str(port).strip()
         candidates.extend(
-            (f"http://127.0.0.1:{port_str}", f"http://localhost:{port_str}")
+            (
+                f"http://127.0.0.1:{port_str}",
+                f"http://localhost:{port_str}",
+                f"http://[::1]:{port_str}",
+            )
         )
     for origin in candidates:
         if origin not in origins:
