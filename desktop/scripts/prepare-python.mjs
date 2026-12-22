@@ -265,16 +265,18 @@ async function prepareWinX64(archivePath, hostPythonOverride) {
   fs.rmSync(OUTPUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
-  if (process.platform === "win32") {
-    runChecked("powershell", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `Expand-Archive -LiteralPath '${archivePath.replace(/'/g, "''")}' -DestinationPath '${OUTPUT_DIR.replace(/'/g, "''")}' -Force`,
-    ]);
-  } else {
-    runChecked("unzip", ["-q", archivePath, "-d", OUTPUT_DIR]);
-  }
+  const hostPy = findWindowsHostPython(hostPythonOverride);
+
+  // Extract with Python's stdlib zipfile module to avoid Windows PowerShell 5.1
+  // vs PowerShell 7 PSModulePath conflicts with Expand-Archive.
+  runChecked(hostPy.cmd, [
+    ...hostPy.prefixArgs,
+    "-m",
+    "zipfile",
+    "-e",
+    archivePath,
+    OUTPUT_DIR,
+  ]);
 
   // Enable `Lib/site-packages` and `import site` in the embeddable `python312._pth`.
   const pthFile = path.join(OUTPUT_DIR, "python312._pth");
@@ -290,7 +292,6 @@ async function prepareWinX64(archivePath, hostPythonOverride) {
   const sitePackages = path.join(OUTPUT_DIR, "Lib", "site-packages");
   fs.mkdirSync(sitePackages, { recursive: true });
 
-  const hostPy = findWindowsHostPython(hostPythonOverride);
   runChecked(hostPy.cmd, [
     ...hostPy.prefixArgs,
     "-m",
