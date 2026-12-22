@@ -105,6 +105,8 @@ export interface TEIDoc {
   title: string;
   language: string;
   work: TEIWork | null;
+  is_user_upload?: boolean;
+  has_skipped_images?: boolean;
   parsed_json: TEINode;
   created_at: string;
   meta: TEIMeta;
@@ -119,5 +121,6 @@ export interface TEICatalogEntry {
   title: string;
   language: string;
   work: TEIWork | null;
+  is_user_upload?: boolean;
   created_at: string;
 }

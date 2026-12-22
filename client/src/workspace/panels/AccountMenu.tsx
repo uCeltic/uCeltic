@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
+import { closeUserUploads } from "../closeUserUploads";
 
 // A row inside the hamburger menu (#123) — the menu owns the dropdown chrome now, so
 // these are flat items, not a self-contained dropdown of their own.
@@ -30,6 +31,7 @@ export default function AccountMenu() {
 
   async function handleSignOut() {
     await signOut();
+    closeUserUploads();
     // Stay in the workspace: signing out costs you attribution, not the tool (ADR-0004).
     navigate("/workspace");
   }

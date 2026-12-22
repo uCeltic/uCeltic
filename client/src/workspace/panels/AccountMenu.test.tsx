@@ -3,7 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import AccountMenu from "./AccountMenu";
 import { useAuthStore } from "../../store/authStore";
+import { useDocumentStore } from "../../store/documentStore";
+import { useSearchStore } from "../../store/searchStore";
 import * as auth from "../../api/auth";
+import type { TEIDoc } from "../../types/tei";
 
 const USER = { id: 1, email: "visitor@example.com" };
 
@@ -72,5 +75,56 @@ describe("AccountMenu", () => {
     expect(
       await screen.findByRole("menuitem", { name: /sign in/i }),
     ).toBeInTheDocument();
+  });
+
+  it("closes open user-uploaded columns and clears their search results on sign-out (#227)", async () => {
+    const makeTei = (id: number, title: string, isUpload: boolean): TEIDoc => ({
+      id,
+      title,
+      language: "ga",
+      work: null,
+      is_user_upload: isUpload,
+      parsed_json: { tag: "TEI", children: [] },
+      created_at: "",
+      meta: { title, author: "", language: "ga", pbCount: 0 },
+      anchors: [],
+      word_array: [],
+      name_index: null,
+    });
+    useAuthStore.setState({ status: "authenticated", user: USER });
+    useDocumentStore.setState({
+      openDocuments: [],
+      openManuscripts: [],
+      visibleDocumentIds: [],
+      activeDocumentId: null,
+    });
+    useDocumentStore.getState().addTEIDocument(makeTei(1, "Built-in", false));
+    useDocumentStore.getState().addTEIDocument(makeTei(99, "Private Upload", true));
+    useSearchStore.setState({
+      resultsByDocument: {
+        "doc-tei-99": [
+          {
+            score: 0.1,
+            snippet: "secret",
+            word_start: 0,
+            word_end: 1,
+            anchor_id: 0,
+            anchor_tag: "p",
+            line_no: null,
+          },
+        ],
+      },
+    });
+    vi.spyOn(auth, "logOut").mockResolvedValue(undefined);
+
+    renderMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /sign out/i }));
+
+    await waitFor(() =>
+      expect(useDocumentStore.getState().openDocuments.map((d) => d.id)).toEqual([
+        "doc-tei-1",
+      ]),
+    );
+    expect(useSearchStore.getState().resultsByDocument["doc-tei-99"]).toBeUndefined();
   });
 });

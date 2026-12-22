@@ -1,31 +1,16 @@
 /**
  * What the workspace says about a **Local Document** — a file a visitor opens
- * from their own machine, added client-side, never uploaded and never stored
- * (CONTEXT.md → Local Document).
+ * from their own machine in "No, read only" mode, added client-side, never
+ * uploaded and never stored (CONTEXT.md → Local Document, #175, #227).
  *
- * One fact, stated three times because each moment is the useful one for a
- * different reader (#175): before a file is picked, for as long as its column
- * is open, and — by saying nothing at all — after a search. The words live
- * together here because that is what stops a later change from fixing one
- * surface and leaving the others claiming the opposite.
- *
- * None of them may say **"upload"**: the file never reaches a server, and the
- * word would tell visitors the reverse of the best property the feature has.
+ * None of these strings may say **"upload"**: the file never reaches a server,
+ * and the word would tell visitors the reverse of the best property the mode
+ * has.
  */
 
 /** The limit itself, in the second person, as a clause the sentences share. */
 const READING_ONLY_CLAUSE =
   "files you open from your machine are for reading only; they stay in your browser and are not searchable";
-
-/**
- * The `Add Text` tooltip — the earliest of the three, and the only one that
- * arrives while the visitor can still choose a different file.
- *
- * It leads with the button's own words so the tooltip still names the control
- * it belongs to. The button's `aria-label` stays `Add Text`, so this sentence
- * never becomes its accessible name.
- */
-export const ADD_TEXT_TITLE = `Add Text — ${READING_ONLY_CLAUSE}.`;
 
 /** The chip beside a Local Document column's title. */
 export const READING_ONLY_LABEL = "Reading only";

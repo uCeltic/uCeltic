@@ -29,6 +29,7 @@ class SearchView(APIView):
                 step_size=params['step_size'],
                 dissimilarity_threshold=params['dissimilarity_threshold'],
                 top_k=params['top_k'],
+                user=request.user,
             )
         except TEIDocument.DoesNotExist:
             return Response({"error": "Document not found"}, status=404)

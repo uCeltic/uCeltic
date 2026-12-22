@@ -10,8 +10,13 @@ def run_search(doc_id: int, query: str, *,
                 window_size_ratio: float = 1.3,
                 step_size: int = 1,
                 dissimilarity_threshold: float = 0.5,
-                top_k: int = 10) -> list[dict]:
-    doc = TEIDocument.objects.only("word_array", "anchors").get(pk=doc_id)
+                top_k: int = 10,
+                user=None) -> list[dict]:
+    doc = (
+        TEIDocument.objects.visible_to(user)
+        .only("word_array", "anchors")
+        .get(pk=doc_id)
+    )
     word_array = doc.word_array or []
     anchors = doc.anchors or []
     anchors_by_id = {a["id"]: a for a in anchors}

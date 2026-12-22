@@ -63,10 +63,25 @@ def anchor_elements(root) -> list:
     return [el for el in root.iter() if _is_element(el)]
 
 
+def make_xml_parser(*, resolve_entities: str | bool = "internal") -> etree.XMLParser:
+    """Explicit hardened XML parser: resolves only internal entities by default
+    (never external file:// or network entities), never loads external DTDs,
+    never hits the network, and disables huge_tree allocation (#227). Built-in
+    corpus files still resolve declared internal entities (`ParseTEIEntityTest`),
+    while untrusted user uploads reject DOCTYPE/ENTITY declarations up front."""
+    return etree.XMLParser(
+        resolve_entities=resolve_entities,
+        load_dtd=False,
+        dtd_validation=False,
+        no_network=True,
+        huge_tree=False,
+    )
+
+
 # pipeline: parse the tei xml into parsed_json, anchors and word array
 def parse_tei(xml_bytes: bytes) -> tuple[dict, list[dict], list[dict]]:
     #root is lxml object
-    root = etree.fromstring(xml_bytes)
+    root = etree.fromstring(xml_bytes, parser=make_xml_parser())
     tag = strip_ns(root.tag)
     if tag not in ("TEI", "teiCorpus"):
         raise ValueError(f"Root element must be TEI or teiCorpus, got: {tag}")

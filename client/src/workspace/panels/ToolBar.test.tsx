@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import ToolBar from "./ToolBar";
-import { ADD_TEXT_TITLE } from "./localDocumentCopy";
 import { toolbarLabelFirstToGo, toolbarLabelLastToGo } from "./buttonStyles";
-import { MAX_OPEN_COLUMNS, useDocumentStore } from "../../store/documentStore";
+import { useDocumentStore } from "../../store/documentStore";
 import { useSearchStore } from "../../store/searchStore";
 import { useTourStore } from "../../store/tourStore";
 import { setQuerySourceHighlight } from "../../tei/highlight";
@@ -187,12 +186,6 @@ describe("ToolBar staged label collapse (#174)", () => {
     expect(labelSpan("Manuscripts ▾")).toHaveClass(toolbarLabelFirstToGo);
   });
 
-  it("drops Add Text at the same stage — the file-plus icon says the same thing", () => {
-    renderToolBar();
-
-    expect(labelSpan("Add Text")).toHaveClass(toolbarLabelFirstToGo);
-  });
-
   it("keeps Search's label to the narrower stage", () => {
     renderToolBar();
 
@@ -330,54 +323,14 @@ describe("ToolBar search button", () => {
     });
 });
 
-// The first of the three places a Local Document's limit is stated (#175): before
-// the file is even opened, on the control that opens it.
-describe("ToolBar Add Text tooltip (#175)", () => {
-    const addText = () => screen.getByRole("button", { name: "Add Text" });
-
-    //Test: the limit is stated where a visitor can still act on it — before the
-    //file is opened — and the accessible name stays the two words the button is
-    //known by, rather than a sentence.
-    it("explains the reading-only limit in the tooltip, keeping Add Text as the name", () => {
+// #227 — Add Text is merged into the Works menu under My Uploads.
+describe("ToolBar removes standalone Add Text button (#227)", () => {
+    it("no longer renders an Add Text button on the toolbar", () => {
         renderToolBar();
 
-        const tooltip = addText().getAttribute("title")!;
-        expect(tooltip).toBe(ADD_TEXT_TITLE);
-        expect(tooltip).toMatch(/reading only/i);
-        expect(tooltip).toMatch(/not searchable/i);
-        expect(addText()).toHaveAttribute("aria-label", "Add Text");
-    });
-
-    //Test: a Local Document is never uploaded and never stored (CONTEXT.md), so
-    //the one word that would tell a visitor their private file left the machine
-    //must not appear in the sentence that describes the feature.
-    it("never calls opening a local file an upload", () => {
-        renderToolBar();
-
-        const tooltip = addText().getAttribute("title")!;
-        expect(tooltip).not.toMatch(/upload/i);
-        expect(tooltip).toMatch(/stay in your browser/i);
-    });
-});
-
-// Add Text reads the same free-slot count as both openers: Manuscript Columns use
-// the strip's width as much as a text does, so they count against the cap (ADR-0025).
-describe("ToolBar Add Text and the shared column cap (#201)", () => {
-    it("greys out Add Text when manuscripts take the last slot", () => {
-        const fillers: Document[] = Array.from(
-            { length: MAX_OPEN_COLUMNS - 1 },
-            (_, i) => ({ id: `doc-${i}`, title: `${i}`, format: "txt", content: "x" }),
-        );
-        useDocumentStore.setState({
-            openDocuments: fillers,
-            openManuscripts: ["book-of-lismore"],
-        });
-
-        renderToolBar();
-
-        expect(screen.getByRole("button", { name: "Add Text" }).className).toMatch(
-            /cursor-not-allowed/,
-        );
+        expect(
+            screen.queryByRole("button", { name: "Add Text" }),
+        ).not.toBeInTheDocument();
     });
 });
 

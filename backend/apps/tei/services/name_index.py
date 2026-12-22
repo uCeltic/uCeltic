@@ -31,7 +31,7 @@ from typing import TypedDict
 
 from lxml import etree
 
-from .parse import SKIP_TAGS, anchor_elements, strip_ns
+from .parse import SKIP_TAGS, anchor_elements, make_xml_parser, strip_ns
 
 # The elements that can carry a group id, matching the frontend's ENTITY_TAGS
 # (`client/src/tei/entityElements.ts`). The two sets have to agree: this one
@@ -83,7 +83,7 @@ def build_name_index(xml_bytes: bytes) -> dict[str, NameIndexEntry]:
     are the signal to fix the source file, where a correction table in the app
     would hide the defect and never be removed.
     """
-    root = etree.fromstring(xml_bytes)
+    root = etree.fromstring(xml_bytes, parser=make_xml_parser())
     index: dict[str, NameIndexEntry] = {}
 
     for anchor_id, el in enumerate(anchor_elements(root)):
