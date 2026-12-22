@@ -1,0 +1,117 @@
+name: Desktop Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "desktop-v*"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "backend/desktop_server.py"
+      - "backend/config/desktop.py"
+      - ".github/workflows/desktop-release.yml"
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: Desktop macOS (Apple Silicon arm64)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build frontend (client/dist)
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Run desktop unit tests
+        working-directory: desktop
+        run: npm test
+
+      - name: Prepare bundled macOS arm64 Python and assets
+        working-directory: desktop
+        run: npm run prepare:all
+
+      - name: Package macOS Apple Silicon .dmg
+        working-directory: desktop
+        run: npm run dist:mac
+
+      - name: Smoke-test packaged macOS .app bundle
+        working-directory: desktop
+        run: node scripts/smoke-desktop.mjs --resources-dir "dist/mac-arm64/uCeltic.app/Contents/Resources"
+
+      - name: Upload macOS .dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uCeltic-mac-arm64-dmg
+          path: desktop/dist/*.dmg
+          if-no-files-found: error
+
+  build-windows:
+    name: Desktop Windows (x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build frontend (client/dist)
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Run desktop unit tests
+        working-directory: desktop
+        run: npm test
+
+      - name: Prepare bundled Windows x64 embeddable Python and assets
+        working-directory: desktop
+        run: npm run prepare:all
+
+      - name: Package Windows x64 NSIS .exe installer
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Smoke-test packaged Windows app bundle
+        working-directory: desktop
+        run: node scripts/smoke-desktop.mjs --resources-dir "dist/win-unpacked/resources"
+
+      - name: Upload Windows .exe installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uCeltic-win-x64-exe
+          path: desktop/dist/*.exe
+          if-no-files-found: error

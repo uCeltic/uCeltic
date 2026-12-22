@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>uCeltic</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f7f5ee;
+        --card: #ffffff;
+        --border: #e5e2d6;
+        --ink: #3f3f3c;
+        --muted: #706e65;
+        --accent: #52524f;
+        --danger-bg: #fdf2f2;
+        --danger-border: #e7c4c4;
+        --danger-ink: #8a2c2c;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      .card {
+        width: min(460px, calc(100vw - 48px));
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 32px 28px;
+        box-shadow: 0 8px 30px rgba(63, 63, 60, 0.08);
+        text-align: center;
+      }
+
+      .brand {
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        margin: 0 0 6px;
+      }
+
+      .subtitle {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 0 0 24px;
+      }
+
+      .spinner {
+        width: 34px;
+        height: 34px;
+        margin: 0 auto 18px;
+        border: 3px solid var(--border);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .status {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 8px;
+      }
+
+      .hint {
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      .error-box {
+        display: none;
+        text-align: left;
+      }
+
+      .error-box.visible {
+        display: block;
+      }
+
+      .loading-box.hidden {
+        display: none;
+      }
+
+      .error-banner {
+        background: var(--danger-bg);
+        border: 1px solid var(--danger-border);
+        color: var(--danger-ink);
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin-bottom: 16px;
+      }
+
+      .error-title {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 6px;
+      }
+
+      .error-detail {
+        font-size: 13px;
+        line-height: 1.45;
+        margin: 0;
+        word-break: break-word;
+        user-select: text;
+      }
+
+      .log-path {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0 0 18px;
+        word-break: break-all;
+        user-select: text;
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+        justify-content: flex-end;
+      }
+
+      button {
+        appearance: none;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        padding: 9px 14px;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: #ffffff;
+        color: var(--ink);
+      }
+
+      button:hover {
+        background: #f0eee6;
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+
+      button.primary:hover {
+        background: #3f3f3c;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1 class="brand">uCeltic</h1>
+      <p class="subtitle">Offline Workspace for Medieval Irish Texts</p>
+
+      <section id="loading-box" class="loading-box">
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="status-text" class="status">Starting uCeltic...</p>
+        <p class="hint">
+          Preparing your local library and search engine. The first launch may
+          take a few extra seconds.
+        </p>
+      </section>
+
+      <section id="error-box" class="error-box" role="alert">
+        <div class="error-banner">
+          <p class="error-title">uCeltic couldn&rsquo;t start its local workspace</p>
+          <p id="error-detail" class="error-detail"></p>
+        </div>
+        <p id="log-path" class="log-path"></p>
+        <div class="actions">
+          <button id="open-log-btn" type="button" class="primary">
+            Open Log File
+          </button>
+          <button id="quit-btn" type="button">Quit</button>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const loadingBox = document.getElementById("loading-box");
+      const errorBox = document.getElementById("error-box");
+      const statusText = document.getElementById("status-text");
+      const errorDetail = document.getElementById("error-detail");
+      const logPathEl = document.getElementById("log-path");
+      const openLogBtn = document.getElementById("open-log-btn");
+      const quitBtn = document.getElementById("quit-btn");
+
+      openLogBtn.addEventListener("click", () => {
+        if (window.ucelticStartup) {
+          window.ucelticStartup.openLogFile();
+        }
+      });
+
+      quitBtn.addEventListener("click", () => {
+        if (window.ucelticStartup) {
+          window.ucelticStartup.quitApp();
+        }
+      });
+
+      if (window.ucelticStartup) {
+        window.ucelticStartup.onStatus((payload) => {
+          if (!payload) return;
+          if (payload.state === "loading" && payload.message) {
+            statusText.textContent = payload.message;
+          } else if (payload.state === "error") {
+            loadingBox.classList.add("hidden");
+            errorBox.classList.add("visible");
+            errorDetail.textContent =
+              payload.message ||
+              "An unexpected problem prevented the local workspace from starting.";
+            logPathEl.textContent = payload.logFilePath
+              ? `Log file: ${payload.logFilePath}`
+              : "";
+          }
+        });
+      }
+    </script>
+  </body>
+</html>
