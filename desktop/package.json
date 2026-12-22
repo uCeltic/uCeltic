@@ -1,0 +1,25 @@
+{
+  "name": "uceltic-desktop",
+  "version": "0.1.0",
+  "description": "Offline standalone desktop shell for uCeltic",
+  "private": true,
+  "main": "src/main.js",
+  "author": "uCeltic / The Disappearing Text Project",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "prepare:python": "node scripts/prepare-python.mjs",
+    "prepare:assets": "node scripts/prepare-assets.mjs",
+    "prepare:all": "npm run prepare:python && npm run prepare:assets",
+    "smoke": "node scripts/smoke-desktop.mjs",
+    "pack:mac": "electron-builder --config electron-builder.config.js --mac --arm64 --dir",
+    "dist:mac": "electron-builder --config electron-builder.config.js --mac dmg --arm64",
+    "pack:win": "electron-builder --config electron-builder.config.js --win --x64 --dir",
+    "dist:win": "electron-builder --config electron-builder.config.js --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.2.1",
+    "electron-builder": "^26.0.12"
+  }
+}

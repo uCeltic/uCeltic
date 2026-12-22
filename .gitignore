@@ -34,12 +34,10 @@ coverage/
 # nyc test coverage
 .nyc_output
 
-# Electron
-# Electron build output
+# Electron / Desktop build output and staged resources
 dist/
-
-# Electron cache
-electron-builder.yml
+desktop/dist/
+desktop/build-resources/
 
 # Python
 __pycache__/
