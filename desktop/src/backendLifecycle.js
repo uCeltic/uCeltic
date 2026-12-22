@@ -15,14 +15,37 @@ const RECENT_LOG_LIMIT = 40;
 
 const shutdownPromises = new WeakMap();
 
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function createAbortError(message = "Backend startup was aborted.") {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
+
+function delay(ms, signal) {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function isChildAlive(child) {
   return Boolean(
     child &&
-      typeof child.pid === "number" &&
+      Number.isInteger(child.pid) &&
+      child.pid > 0 &&
       child.exitCode === null &&
       child.signalCode === null
   );
@@ -65,6 +88,7 @@ async function pollHealthEndpoint(
     timeoutMs = 15_000,
     intervalMs = DEFAULT_HEALTH_INTERVAL_MS,
     isAborted = () => false,
+    signal,
   } = {}
 ) {
   const healthUrl = `${baseUrl.replace(/\/$/, "")}/api/health/`;
@@ -72,12 +96,19 @@ async function pollHealthEndpoint(
   let lastError = "Health check timed out";
 
   while (Date.now() < deadline) {
+    if (signal && signal.aborted) {
+      throw createAbortError("Backend health check was aborted.");
+    }
     if (isAborted()) {
       throw new Error("Backend exited before health check succeeded.");
     }
 
     try {
       const controller = new AbortController();
+      const onOuterAbort = () => controller.abort();
+      if (signal) {
+        signal.addEventListener("abort", onOuterAbort, { once: true });
+      }
       const perReqTimer = setTimeout(() => controller.abort(), 3_000);
       try {
         const res = await fetchFn(healthUrl, {
@@ -96,12 +127,18 @@ async function pollHealthEndpoint(
         }
       } finally {
         clearTimeout(perReqTimer);
+        if (signal) {
+          signal.removeEventListener("abort", onOuterAbort);
+        }
       }
     } catch (err) {
+      if (signal && signal.aborted) {
+        throw createAbortError("Backend health check was aborted.");
+      }
       lastError = err instanceof Error ? err.message : String(err);
     }
 
-    await delay(intervalMs);
+    await delay(intervalMs, signal);
   }
 
   throw new Error(`Timed out waiting for ${healthUrl} (${lastError})`);
@@ -111,6 +148,9 @@ async function pollHealthEndpoint(
  * Spawn the bundled Python backend silently, wait for `UCELTIC_READY`, and
  * confirm `GET /api/health/` returns `200 OK` with `desktop_mode: true`.
  *
+ * Supports `onSpawn(child)` so callers can track the child process immediately
+ * upon spawn, and `signal` (`AbortSignal`) for clean early cancellation.
+ *
  * @param {{ command: string, args: string[], spawnOptions: object }} launchSpec
  * @param {object} opts
  * @param {string} opts.logFilePath
@@ -118,6 +158,8 @@ async function pollHealthEndpoint(
  * @param {typeof spawn} [opts.spawnFn]
  * @param {typeof fetch} [opts.fetchFn]
  * @param {string} [opts.platform]
+ * @param {(child: import('node:child_process').ChildProcess) => void} [opts.onSpawn]
+ * @param {AbortSignal} [opts.signal]
  */
 async function startBackend(
   launchSpec,
@@ -127,8 +169,14 @@ async function startBackend(
     spawnFn = spawn,
     fetchFn = globalThis.fetch,
     platform = process.platform,
+    onSpawn,
+    signal,
   }
 ) {
+  if (signal && signal.aborted) {
+    throw createAbortError();
+  }
+
   if (launchSpec.spawnOptions && launchSpec.spawnOptions.cwd) {
     fs.mkdirSync(launchSpec.spawnOptions.cwd, { recursive: true });
   }
@@ -136,13 +184,33 @@ async function startBackend(
   const logStream = openLogStream(logFilePath);
   const recentLines = [];
 
+  const closeLogStream = () => {
+    if (logStream.destroyed || logStream.writableFinished) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const done = () => {
+        logStream.removeListener("finish", done);
+        logStream.removeListener("close", done);
+        logStream.removeListener("error", done);
+        resolve();
+      };
+      logStream.once("finish", done);
+      logStream.once("close", done);
+      logStream.once("error", done);
+      if (!logStream.writableEnded) {
+        logStream.end();
+      }
+    });
+  };
+
   const recordLog = (prefix, line) => {
     const entry = `[${new Date().toISOString()}] [${prefix}] ${line}`;
     recentLines.push(entry);
     if (recentLines.length > RECENT_LOG_LIMIT) {
       recentLines.shift();
     }
-    if (!logStream.destroyed) {
+    if (!logStream.destroyed && !logStream.writableEnded) {
       logStream.write(`${entry}\n`);
     }
   };
@@ -157,29 +225,80 @@ async function startBackend(
     child = spawnFn(launchSpec.command, launchSpec.args, launchSpec.spawnOptions);
   } catch (err) {
     recordLog("launcher", `Failed to spawn backend: ${err.message}`);
-    logStream.end();
+    closeLogStream();
     throw err;
+  }
+
+  if (typeof onSpawn === "function") {
+    onSpawn(child);
   }
 
   let exitedEarly = false;
   let exitDescription = "";
 
+  const stdoutLines = createLineBuffer((line) => {
+    recordLog("stdout", line);
+    const parsed = parseReadyLine(line);
+    if (parsed && readyResolve) {
+      readyResolve(parsed);
+    }
+  });
+
+  const stderrLines = createLineBuffer((line) => {
+    recordLog("stderr", line);
+  });
+
+  if (child.stdout) {
+    child.stdout.on("data", (chunk) => stdoutLines.push(chunk));
+    child.stdout.on("end", () => stdoutLines.flush());
+  }
+  if (child.stderr) {
+    child.stderr.on("data", (chunk) => stderrLines.push(chunk));
+    child.stderr.on("end", () => stderrLines.flush());
+  }
+
+  let closed = false;
+  // Close the log stream only after stdio pipes have drained (`close`),
+  // not on `exit`, so crash tracebacks are never truncated.
+  child.once("close", () => {
+    closed = true;
+    stdoutLines.flush();
+    stderrLines.flush();
+    closeLogStream();
+  });
+
+  let readyResolve = null;
   const readyPromise = new Promise((resolve, reject) => {
     let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      readyResolve = null;
+      if (signal) {
+        signal.removeEventListener("abort", onAbort);
+      }
+    };
 
     const finishResolve = (ready) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       resolve(ready);
     };
 
     const finishReject = (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       reject(err);
     };
+
+    const onAbort = () => {
+      recordLog("launcher", "Startup aborted before backend became ready.");
+      finishReject(createAbortError());
+    };
+
+    readyResolve = finishResolve;
 
     const timer = setTimeout(() => {
       finishReject(
@@ -189,25 +308,12 @@ async function startBackend(
       );
     }, startupTimeoutMs);
 
-    const stdoutLines = createLineBuffer((line) => {
-      recordLog("stdout", line);
-      const parsed = parseReadyLine(line);
-      if (parsed) {
-        finishResolve(parsed);
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
       }
-    });
-
-    const stderrLines = createLineBuffer((line) => {
-      recordLog("stderr", line);
-    });
-
-    if (child.stdout) {
-      child.stdout.on("data", (chunk) => stdoutLines.push(chunk));
-      child.stdout.on("end", () => stdoutLines.flush());
-    }
-    if (child.stderr) {
-      child.stderr.on("data", (chunk) => stderrLines.push(chunk));
-      child.stderr.on("end", () => stderrLines.flush());
+      signal.addEventListener("abort", onAbort, { once: true });
     }
 
     child.once("error", (err) => {
@@ -217,11 +323,10 @@ async function startBackend(
       finishReject(new Error(`Unable to start local backend: ${err.message}`));
     });
 
-    child.once("exit", (code, signal) => {
+    child.once("exit", (code, exitSignal) => {
       exitedEarly = true;
-      exitDescription = `code=${code}, signal=${signal}`;
+      exitDescription = `code=${code}, signal=${exitSignal}`;
       recordLog("launcher", `Backend exited (${exitDescription})`);
-      logStream.end();
       finishReject(
         new Error(`Local backend stopped unexpectedly during startup (${exitDescription}).`)
       );
@@ -236,7 +341,12 @@ async function startBackend(
       fetchFn,
       timeoutMs: remainingMs,
       isAborted: () => exitedEarly || !isChildAlive(child),
+      signal,
     });
+
+    if (signal && signal.aborted) {
+      throw createAbortError();
+    }
 
     recordLog("launcher", `Backend healthy at ${ready.origin} (${JSON.stringify(health)})`);
 
@@ -249,9 +359,18 @@ async function startBackend(
     };
   } catch (err) {
     await stopBackend(child, { platform }).catch(() => {});
-    if (!logStream.destroyed) {
-      logStream.end();
+    if (!closed) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 100);
+        child.once("close", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
     }
+    stdoutLines.flush();
+    stderrLines.flush();
+    await closeLogStream();
     err.logFilePath = logFilePath;
     err.recentLogs = recentLines.slice();
     throw err;
@@ -385,6 +504,7 @@ function forceKillBackendSync(
 module.exports = {
   DEFAULT_STARTUP_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
+  isChildAlive,
   pollHealthEndpoint,
   startBackend,
   stopBackend,

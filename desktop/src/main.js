@@ -35,15 +35,28 @@ if (!gotSingleInstanceLock) {
 
 let splashWindow = null;
 let mainWindow = null;
-let backendHandle = null;
+let activeBackendChild = null;
+let startupAbortController = null;
 let appOrigin = null;
 let currentLogFilePath = null;
 let isShuttingDown = false;
 let shutdownCompleted = false;
+let shutdownPromise = null;
+let pendingExitCode = null;
 
 function getWindowIconPath() {
   const iconPath = path.resolve(__dirname, "..", "assets", "icon.png");
   return fs.existsSync(iconPath) ? iconPath : undefined;
+}
+
+function getFallbackWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
+  const open = BrowserWindow.getAllWindows().find(
+    (w) => !w.isDestroyed() && w !== splashWindow
+  );
+  if (open) return open;
+  if (splashWindow && !splashWindow.isDestroyed()) return splashWindow;
+  return null;
 }
 
 function createSplashWindow() {
@@ -176,36 +189,64 @@ function configureDownloads() {
   });
 }
 
-async function shutdownBackendAndQuit(exitCode) {
-  if (isShuttingDown) return;
+function isSplashSender(event) {
+  return Boolean(
+    splashWindow &&
+      !splashWindow.isDestroyed() &&
+      event &&
+      event.sender === splashWindow.webContents
+  );
+}
+
+function shutdownBackendAndQuit(exitCode) {
+  if (typeof exitCode === "number" && pendingExitCode === null) {
+    pendingExitCode = exitCode;
+  }
+  if (shutdownPromise) {
+    return shutdownPromise;
+  }
+
   isShuttingDown = true;
 
-  const child = backendHandle ? backendHandle.child : null;
-  backendHandle = null;
-  try {
-    await stopBackend(child);
-  } finally {
-    shutdownCompleted = true;
-    if (typeof exitCode === "number") {
-      app.exit(exitCode);
-    } else {
-      app.quit();
-    }
+  // Cancel any in-flight startup immediately so an early close/quit/signal
+  // terminates the already-spawned Python child instead of leaking it.
+  if (startupAbortController && !startupAbortController.signal.aborted) {
+    startupAbortController.abort();
   }
+
+  shutdownPromise = (async () => {
+    // Keep `activeBackendChild` populated until `stopBackend` finishes so
+    // re-entrant `before-quit` and `process.on("exit")` never drop the handle.
+    try {
+      if (activeBackendChild) {
+        await stopBackend(activeBackendChild);
+      }
+    } finally {
+      activeBackendChild = null;
+      startupAbortController = null;
+      shutdownCompleted = true;
+      if (typeof pendingExitCode === "number") {
+        app.exit(pendingExitCode);
+      } else {
+        app.quit();
+      }
+    }
+  })();
+
+  return shutdownPromise;
 }
 
 if (gotSingleInstanceLock) {
   app.on("second-instance", () => {
-    if (!focusExistingWindow(mainWindow)) {
-      focusExistingWindow(splashWindow);
-    }
+    focusExistingWindow(getFallbackWindow());
   });
 
   app.on("web-contents-created", (_event, contents) => {
     attachNavigationSecurity(contents);
   });
 
-  ipcMain.handle("uceltic:open-log-file", async () => {
+  ipcMain.handle("uceltic:open-log-file", async (event) => {
+    if (!isSplashSender(event)) return false;
     if (!currentLogFilePath) return false;
     if (fs.existsSync(currentLogFilePath)) {
       const err = await shell.openPath(currentLogFilePath);
@@ -222,13 +263,14 @@ if (gotSingleInstanceLock) {
     return false;
   });
 
-  ipcMain.handle("uceltic:quit-app", () => {
+  ipcMain.handle("uceltic:quit-app", (event) => {
+    if (!isSplashSender(event)) return;
     void shutdownBackendAndQuit();
   });
 
   app.on("before-quit", (event) => {
     if (shutdownCompleted) return;
-    if (backendHandle && backendHandle.child) {
+    if (isShuttingDown || activeBackendChild || startupAbortController) {
       event.preventDefault();
       void shutdownBackendAndQuit();
     } else {
@@ -249,12 +291,14 @@ if (gotSingleInstanceLock) {
   }
 
   process.on("exit", () => {
-    if (backendHandle && backendHandle.child) {
-      forceKillBackendSync(backendHandle.child);
+    if (activeBackendChild) {
+      forceKillBackendSync(activeBackendChild);
     }
   });
 
   app.whenReady().then(async () => {
+    if (isShuttingDown) return;
+
     configureDownloads();
     splashWindow = createSplashWindow();
 
@@ -276,23 +320,42 @@ if (gotSingleInstanceLock) {
       dataDir,
     });
 
+    startupAbortController = new AbortController();
+
     try {
       sendSplashStatus({
         state: "loading",
         message: "Starting uCeltic...",
       });
 
-      backendHandle = await startBackend(launchSpec, {
+      const handle = await startBackend(launchSpec, {
         logFilePath,
+        signal: startupAbortController.signal,
+        onSpawn(child) {
+          activeBackendChild = child;
+          child.once("exit", () => {
+            if (activeBackendChild === child) {
+              activeBackendChild = null;
+            }
+          });
+        },
       });
-      appOrigin = backendHandle.url;
+      startupAbortController = null;
 
-      backendHandle.child.once("exit", (code, signal) => {
+      if (isShuttingDown) {
+        await stopBackend(handle.child).catch(() => {});
+        return;
+      }
+
+      appOrigin = handle.url;
+
+      handle.child.once("exit", (code, signal) => {
         if (isShuttingDown) return;
         const detail = `The local uCeltic engine stopped unexpectedly (code=${code}, signal=${signal}).`;
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        const targetWindow = getFallbackWindow();
+        if (targetWindow && !targetWindow.isDestroyed()) {
           dialog
-            .showMessageBox(mainWindow, {
+            .showMessageBox(targetWindow, {
               type: "error",
               title: "uCeltic Stopped",
               message: "uCeltic's local workspace engine stopped unexpectedly.",
@@ -306,11 +369,15 @@ if (gotSingleInstanceLock) {
               }
               void shutdownBackendAndQuit(1);
             });
+        } else {
+          void shutdownBackendAndQuit(1);
         }
       });
 
-      mainWindow = createMainWindow(backendHandle.url);
+      mainWindow = createMainWindow(handle.url);
     } catch (err) {
+      startupAbortController = null;
+      if (isShuttingDown) return;
       const friendlyMessage =
         err instanceof Error && err.message
           ? err.message

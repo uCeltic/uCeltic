@@ -11,7 +11,7 @@
  * 3. Serves built React SPA on `/`, `/guide`, and `/history`.
  * 4. Auto-syncs built-in TEI corpus (`GET /api/tei/`) and executes a real
  *    fuzzy search (`POST /api/search/`) using bundled `lxml` + `RapidFuzz`.
- * 5. Auto-authenticates Search History (`GET /api/history/`) without login.
+ * 5. Auto-authenticates Search History (`GET /api/search-history/`) without login.
  * 6. Cleanly shuts down the backend leaving ZERO leftover processes.
  * 7. Writes ZERO files inside the resources/app bundle directory (all runtime
  *    state lives exclusively under `UCELTIC_DATA_DIR`).
