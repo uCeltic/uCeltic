@@ -182,6 +182,20 @@ describe("DocumentArea search flow", () => {
         expect(mockedSearch).toHaveBeenCalledOnce();
     });
 
+    it("displays positive {N}% match instead of raw dissimilarity Score (#233)", () => {
+        useSearchStore.setState({
+            resultsByDocument: {
+                "doc-1": [{ ...result, score: 0.12 }],
+            },
+            activeResultIndexByDocument: { "doc-1": 0 },
+        });
+
+        render(<DocumentArea />);
+
+        expect(screen.getByText("88% match")).toBeInTheDocument();
+        expect(screen.queryByText(/Score:/i)).not.toBeInTheDocument();
+    });
+
     // #214 — "No search results" says a search ran here and found nothing. A
     // column no search has reached, or one Clear emptied, says nothing at all.
     it("shows no result card in a column that has never been searched", () => {

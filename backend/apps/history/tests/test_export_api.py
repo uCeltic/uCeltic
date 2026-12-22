@@ -80,12 +80,33 @@ class ExportOneEntryTests(TestCase):
         # zone, and a file read anywhere months later must not be ambiguous about which
         # clock it was written against.
         self.assertIn(when.strftime("%Z"), text)
-        # The parameters under the names the user tuned them by, not the wire's:
-        # window_size_ratio 1.3 is "130%" on the Match Length slider.
-        self.assertIn("Match Length: 130%", text)
-        self.assertIn("Precision: 2", text)
-        self.assertIn("Dissimilarity Score: 0.50", text)
-        self.assertIn("Top K Results: 10", text)
+        # The parameters under the names the user tuned them by (#233), not the wire's:
+        # dissimilarity_threshold 0.5 is "50%" Minimum Similarity, window_size_ratio 1.3
+        # is "130%" Window Length, and step_size 2 is "Every 2 words".
+        self.assertIn("Minimum Similarity: 50%", text)
+        self.assertIn("Window Length: 130%", text)
+        self.assertIn("Scan Step: Every 2 words", text)
+        self.assertIn("Max Results per Text: 10", text)
+        self.assertNotIn("Dissimilarity Score:", text)
+        self.assertNotIn("Match Length:", text)
+        self.assertNotIn("Precision:", text)
+        self.assertNotIn("Top K Results:", text)
+
+    def test_scan_step_uses_singular_word_for_one_and_converts_strict_similarity(self):
+        entry = _entry(
+            self.user,
+            dissimilarity_threshold=0.2,
+            window_size_ratio=1.0,
+            step_size=1,
+            top_k=10,
+        )
+
+        text = "\n".join(_paragraphs(_export(self.client, entry)))
+
+        self.assertIn("Minimum Similarity: 80%", text)
+        self.assertIn("Window Length: 100%", text)
+        self.assertIn("Scan Step: Every 1 word", text)
+        self.assertIn("Max Results per Text: 10", text)
 
     def test_the_versions_the_search_covered_are_named(self):
         entry = _entry(
