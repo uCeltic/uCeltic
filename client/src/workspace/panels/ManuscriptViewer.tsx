@@ -57,6 +57,7 @@ export default function ManuscriptViewer({
     const handleOnline = () => {
       setIsOffline(false);
       setLoadFailed(false);
+      setRetryCount((count) => count + 1);
     };
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
@@ -168,6 +169,9 @@ export default function ManuscriptViewer({
     if (!isBrowserOffline()) {
       setIsOffline(false);
       setLoadFailed(false);
+      if (loadFailed || (source.kind === "manifest" && canvases.length === 0)) {
+        setRetryCount((count) => count + 1);
+      }
     }
   }
 

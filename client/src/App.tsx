@@ -62,7 +62,7 @@ function App() {
           Omitted in offline desktop mode where there is no remote study server (#230). */}
       {runtimeResolved && !desktopMode && <EntryNotice />}
       <Routes>
-        <Route path="/" element={desktopMode ? workspaceRedirect : <LandingPage />} />
+        <Route path="/" element={webOnlyRoute(<LandingPage />)} />
         <Route path="/workspace" element={<WorkspacePage />} />
         <Route path="/guide" element={<GuidePage />} />
         <Route

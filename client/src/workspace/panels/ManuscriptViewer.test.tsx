@@ -266,4 +266,103 @@ describe("ManuscriptViewer offline & CDN hardening (#230)", () => {
       screen.queryByText(/Manuscript images require an internet connection/i),
     ).not.toBeInTheDocument();
   });
+
+  it("re-fetches a failed IIIF manifest when Previous or Next page is clicked", async () => {
+    const manifest = {
+      "@context": "http://iiif.io/api/presentation/2/context.json",
+      sequences: [
+        {
+          canvases: Array.from({ length: 250 }, (_, i) => ({
+            images: [
+              {
+                resource: {
+                  service: { "@id": `https://iiif.example/canvas/${i + 1}` },
+                },
+              },
+            ],
+          })),
+        },
+      ],
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("DNS failure"))
+      .mockRejectedValueOnce(new Error("Still failing"))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => manifest,
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ManuscriptViewer manuscript={book("bodleian-ms")} />);
+
+    expect(
+      await screen.findByText(/Manuscript images require an internet connection/i),
+    ).toBeInTheDocument();
+
+    // Clicking Next page while manifest hasn't loaded re-fetches instead of hiding notice on a blank viewer.
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByText(/Manuscript images require an internet connection/i),
+    ).toBeInTheDocument();
+
+    // Clicking Previous page triggers another manifest fetch and opens the canvas once it succeeds.
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(lastTileSource()).toBe("https://iiif.example/canvas/248/info.json"),
+    );
+    expect(
+      screen.queryByText(/Manuscript images require an internet connection/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("re-opens the tile source on boundary-page clicks after a failure", () => {
+    render(<ManuscriptViewer manuscript={book("ucd-ms-a-4")} />);
+
+    // Step back to page 1 (boundary page).
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(screen.getByText("1 / 86")).toBeInTheDocument();
+    const opensBeforeFailure = opened.length;
+
+    act(() => {
+      emitOsdEvent("open-failed");
+    });
+    expect(
+      screen.getByText(/Manuscript images require an internet connection/i),
+    ).toBeInTheDocument();
+
+    // Clicking Previous page on boundary page 1 must still re-invoke osd.open().
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(opened.length).toBe(opensBeforeFailure + 1);
+    expect(lastTileSource()).toContain("01.tif");
+    expect(
+      screen.queryByText(/Manuscript images require an internet connection/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("re-invokes image loading on window online event even when isOffline was false", () => {
+    render(<ManuscriptViewer manuscript={book("book-of-lismore")} />);
+    expect(opened).toHaveLength(1);
+
+    act(() => {
+      emitOsdEvent("open-failed");
+    });
+    expect(
+      screen.getByText(/Manuscript images require an internet connection/i),
+    ).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    expect(opened).toHaveLength(2);
+    expect(lastTileSource()).toContain("325.tif");
+    expect(
+      screen.queryByText(/Manuscript images require an internet connection/i),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -110,7 +110,7 @@ describe("App runtime bootstrap & desktop mode routing (#230)", () => {
     expect(screen.queryByLabelText(/current password/i)).not.toBeInTheDocument();
   });
 
-  it("preserves web LandingPage, EntryNotice, and Feedback when desktop_mode is false", async () => {
+  it("preserves web LandingPage and EntryNotice when desktop_mode is false", async () => {
     window.history.pushState({}, "", "/");
     vi.spyOn(runtimeApi, "fetchRuntimeConfig").mockResolvedValue({
       desktopMode: false,
@@ -126,5 +126,24 @@ describe("App runtime bootstrap & desktop mode routing (#230)", () => {
       screen.getByText(/we record your activity while using it/i),
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe("/");
+  });
+
+  it("renders FeedbackButton on /workspace in web mode only after runtime resolves", async () => {
+    window.history.pushState({}, "", "/workspace");
+    let resolveRuntime!: (value: { desktopMode: boolean }) => void;
+    vi.spyOn(runtimeApi, "fetchRuntimeConfig").mockReturnValue(
+      new Promise((resolve) => {
+        resolveRuntime = resolve;
+      }),
+    );
+    vi.spyOn(authApi, "getSession").mockResolvedValue(null);
+
+    render(<App />);
+
+    expect(screen.queryByRole("button", { name: /feedback/i })).not.toBeInTheDocument();
+
+    resolveRuntime({ desktopMode: false });
+
+    expect(await screen.findByRole("button", { name: /feedback/i })).toBeInTheDocument();
   });
 });
