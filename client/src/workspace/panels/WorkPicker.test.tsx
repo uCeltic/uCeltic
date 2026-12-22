@@ -2,11 +2,12 @@
  * #152 — one control replaces "All Works" (a hard-coded, fictional list) and
  * "Open TEI" (a flat list of every document): works, then their manuscripts.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import WorkPicker from "./WorkPicker";
 import { toolbarLabelLastToGo } from "./buttonStyles";
 import { useDocumentStore, MAX_OPEN_COLUMNS } from "../../store/documentStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { useSearchStore } from "../../store/searchStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { useAuthStore } from "../../store/authStore";
@@ -71,6 +72,7 @@ beforeEach(() => {
     mockedFetch.mockReset().mockImplementation(async (id: number) => doc(id, `Doc ${id}`));
     mockedUpload.mockReset();
     mockedDelete.mockReset().mockResolvedValue(undefined);
+    useRuntimeStore.setState({ desktopMode: false, resolved: false });
     useAuthStore.setState({ status: "anonymous", user: null });
     useDocumentStore.setState({
         openDocuments: [],
@@ -79,6 +81,10 @@ beforeEach(() => {
         activeDocumentId: null,
     });
     useWorkspaceStore.setState({ selectedWorkId: null, statusText: "Ready" });
+});
+
+afterEach(() => {
+    useRuntimeStore.setState({ desktopMode: false, resolved: false });
 });
 
 // The catalogue is fetched on first open, so every test starts by opening.
@@ -437,6 +443,38 @@ describe("WorkPicker My Uploads (#227)", () => {
 
         await waitFor(() =>
             expect(useWorkspaceStore.getState().statusText).toMatch(/could not load/i),
+        );
+    });
+
+    it("never prompts to sign in and uses local-only consent copy in desktop mode (#230)", async () => {
+        useRuntimeStore.setState({ desktopMode: true, resolved: true });
+        useAuthStore.setState({ status: "anonymous", user: null });
+        const uploadedDoc: TEIDoc = {
+            ...doc(303, "local-notes"),
+            is_user_upload: true,
+        };
+        mockedList.mockResolvedValue([...catalogue, savedUpload]);
+        mockedUpload.mockResolvedValue(uploadedDoc);
+
+        await openMenu();
+
+        // Lists saved uploads directly with zero "sign in to save and search" prompt.
+        expect(screen.getByRole("button", { name: "My Field Notes" })).toBeInTheDocument();
+        expect(screen.queryByText(/sign in/i)).not.toBeInTheDocument();
+
+        // Picking a file shows local-only copy and uploads directly with no sign-in gate.
+        pickFile(new File(["Desktop notes"], "local-notes.txt", { type: "text/plain" }));
+        expect(await screen.findByText("Search inside this document?")).toBeInTheDocument();
+        expect(
+            screen.getByText(/saves a searchable copy on this computer/i),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/uploads a copy to our server/i)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: /Yes, enable search/i }));
+
+        await waitFor(() => expect(mockedUpload).toHaveBeenCalledOnce());
+        await waitFor(() =>
+            expect(useDocumentStore.getState().openDocuments).toHaveLength(1),
         );
     });
 });

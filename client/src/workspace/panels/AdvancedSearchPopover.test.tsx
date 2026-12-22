@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import AdvancedSearchPopover from "./AdvancedSearchPopover";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { useSearchStore } from "../../store/searchStore";
 import { logEvent } from "../../api/log";
 
@@ -14,12 +16,17 @@ const MIN_WINDOW_SIZE_RATIO = 0.1;
 
 beforeEach(() => {
   mockedLogEvent.mockReset();
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
   useSearchStore.setState({
     matchLength: 130,
     precision: 1,
     dissimilarityScore: 0.5,
     topK: 10,
   });
+});
+
+afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
 });
 
 // The popover only renders its presets and sliders once opened.
@@ -231,5 +238,21 @@ describe("AdvancedSearchPopover — presets & renamed parameters", () => {
     expect(useSearchStore.getState().matchLength / 100).toBeGreaterThanOrEqual(
       MIN_WINDOW_SIZE_RATIO,
     );
+  });
+
+  it("navigates to /guide in the same window in desktop mode without target=_blank (#230)", () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+    render(
+      <MemoryRouter>
+        <AdvancedSearchPopover />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+
+    const guideLink = screen.getByRole("link", {
+      name: /How does search work\?/i,
+    });
+    expect(guideLink).toHaveAttribute("href", "/guide");
+    expect(guideLink).not.toHaveAttribute("target", "_blank");
   });
 });

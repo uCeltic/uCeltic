@@ -5,6 +5,7 @@ import * as feedbackApi from "../../api/feedback";
 import { FeedbackError } from "../../api/feedback";
 import * as logApi from "../../api/log";
 import { useDocumentStore } from "../../store/documentStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 
 beforeEach(() => {
@@ -13,6 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useRuntimeStore.setState({ desktopMode: false, resolved: false });
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -214,5 +216,13 @@ describe("FeedbackButton", () => {
 
     await screen.findByRole("alert");
     expect(logEvent).not.toHaveBeenCalled();
+  });
+
+  it("renders nothing in desktop mode (#230)", () => {
+    useRuntimeStore.setState({ desktopMode: true, resolved: true });
+
+    const { container } = render(<FeedbackButton />);
+
+    expect(container).toBeEmptyDOMElement();
   });
 });

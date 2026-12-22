@@ -3,8 +3,11 @@ import DocumentArea from "../panels/DocumentArea";
 import ToolBar from "../panels/ToolBar";
 import FeedbackButton from "../panels/FeedbackButton";
 import SpotlightTour from "../tour/SpotlightTour";
+import { useRuntimeStore } from "../../store/runtimeStore";
 
 export default function WorkspaceLayout() {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
+  const runtimeResolved = useRuntimeStore((s) => s.resolved);
   return (
     <div className="flex h-screen flex-col bg-[#f5f6ee]">
       {/* The pre-use questionnaire is deliberately not rendered here: it has no question
@@ -26,8 +29,9 @@ export default function WorkspaceLayout() {
 
       {/* Floating, always available at every width — unlike the tool bar, which folds
           its controls away below `xl` (ADR-0011). Sits just above the StatusBar and
-          below the one-shot overlay layer above (#137, ADR-0014). */}
-      <FeedbackButton />
+          below the one-shot overlay layer above (#137, ADR-0014). Hidden in offline
+          desktop mode where there is no remote feedback server (#230). */}
+      {runtimeResolved && !desktopMode && <FeedbackButton />}
 
       <StatusBar />
     </div>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { useSearchStore } from "../../store/searchStore";
 import {
   DEFAULT_SEARCH_PRESET,
@@ -20,6 +22,8 @@ const READOUT_FLASH_MS = 650;
 /* AdvancedSearchPopover: intuitive match presets paired with live-synced search parameters (#233). */
 export default function AdvancedSearchPopover() {
   const { open, setOpen, ref: popoverRef } = useDismissableDropdown<HTMLDivElement>();
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
+  const inRouter = useInRouterContext();
   const [flashedParams, setFlashedParams] = useState<ReadonlySet<ParamFlashKey>>(
     () => new Set(),
   );
@@ -269,14 +273,33 @@ export default function AdvancedSearchPopover() {
               Reset to Default
             </button>
 
-            <a
-              href="/guide"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs font-medium text-[#52524F] underline underline-offset-2 hover:text-[#3F3F3C]"
-            >
-              How does search work? ↗
-            </a>
+            {desktopMode ? (
+              inRouter ? (
+                <Link
+                  to="/guide"
+                  onClick={() => setOpen(false)}
+                  className="text-xs font-medium text-[#52524F] underline underline-offset-2 hover:text-[#3F3F3C]"
+                >
+                  How does search work?
+                </Link>
+              ) : (
+                <a
+                  href="/guide"
+                  className="text-xs font-medium text-[#52524F] underline underline-offset-2 hover:text-[#3F3F3C]"
+                >
+                  How does search work?
+                </a>
+              )
+            ) : (
+              <a
+                href="/guide"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-medium text-[#52524F] underline underline-offset-2 hover:text-[#3F3F3C]"
+              >
+                How does search work? ↗
+              </a>
+            )}
           </div>
         </div>
       )}

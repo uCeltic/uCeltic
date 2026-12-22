@@ -9,6 +9,7 @@ import {
 } from "../../api/tei";
 import { ALLOW_LOCAL_AUTO_PERSISTENCE } from "../../config/capabilities";
 import { useAuthStore } from "../../store/authStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import {
   freeColumnSlots,
   planTEIOpen,
@@ -67,10 +68,15 @@ export default function WorkPicker() {
   const [blockedError, setBlockedError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const authStatus = useAuthStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
-  const isAuthenticated = authStatus === "authenticated";
-  const authKey = isAuthenticated ? `user:${authUser?.id ?? "me"}` : "anon";
+  const isAuthenticated = desktopMode || authStatus === "authenticated";
+  const authKey = desktopMode
+    ? "desktop"
+    : isAuthenticated
+      ? `user:${authUser?.id ?? "me"}`
+      : "anon";
   const inRouter = useInRouterContext();
 
   const selectedWorkId = useWorkspaceStore((s) => s.selectedWorkId);
@@ -428,6 +434,7 @@ export default function WorkPicker() {
         <UploadConsentModal
           file={pendingFile}
           isAuthenticated={isAuthenticated}
+          desktopMode={desktopMode}
           busy={uploading}
           error={consentError}
           onEnableSearch={() => uploadAndOpen(pendingFile)}

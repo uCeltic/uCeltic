@@ -113,4 +113,41 @@ describe("UploadConsentModal (#227)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Yes, enable search/i }));
     expect(onEnableSearch).toHaveBeenCalledOnce();
   });
+
+  it("uses local-only copy without remote-server privacy warning or sign-in prompt in desktop mode (#230)", () => {
+    const onEnableSearch = vi.fn();
+    const onReadOnly = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <UploadConsentModal
+          file={makeFile("field-notes.docx", 24 * 1024)}
+          isAuthenticated={false}
+          desktopMode={true}
+          busy={false}
+          error={null}
+          onEnableSearch={onEnableSearch}
+          onReadOnly={onReadOnly}
+          onCancel={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByText(
+        "Saves a searchable copy on this computer so you can search it. (You can delete it anytime.)",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/uploads a copy to our server/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/do not upload private files/i)).not.toBeInTheDocument();
+
+    // Clicking "Yes, enable search" succeeds directly with no sign-in prompt even if authStatus hasn't settled.
+    fireEvent.click(screen.getByRole("button", { name: /Yes, enable search/i }));
+    expect(onEnableSearch).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("link", { name: /Sign in/i })).not.toBeInTheDocument();
+
+    // "No, read only" remains available and functional.
+    fireEvent.click(screen.getByRole("button", { name: /No, read only/i }));
+    expect(onReadOnly).toHaveBeenCalledOnce();
+  });
 });

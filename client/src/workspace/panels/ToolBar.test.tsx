@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import ToolBar from "./ToolBar";
 import { toolbarLabelFirstToGo, toolbarLabelLastToGo } from "./buttonStyles";
 import { useDocumentStore } from "../../store/documentStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { useSearchStore } from "../../store/searchStore";
 import { useTourStore } from "../../store/tourStore";
 import { setQuerySourceHighlight } from "../../tei/highlight";
@@ -55,6 +56,7 @@ const paintedQuerySource = () =>
 
 // the highlight registry and the body outlive a single test — both are global
 afterEach(() => {
+    useRuntimeStore.setState({ desktopMode: false, resolved: false });
     CSS.highlights.get("query-source")?.clear();
     document.body.innerHTML = "";
 });
@@ -355,5 +357,24 @@ describe("ToolBar Clear", () => {
         fireEvent.click(screen.getByRole("button", { name: "Clear" }));
         fireEvent.click(screen.getByRole("menuitem", { name: "Clear search results" }));
         expect(input.value).toBe("");
+    });
+});
+
+describe("ToolBar desktop mode (#230)", () => {
+    it("hides the direct Search History toolbar link in web mode", () => {
+        renderToolBar();
+        expect(
+            screen.queryByRole("link", { name: /search history/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("provides a direct Search History link to /history in desktop mode", () => {
+        useRuntimeStore.setState({ desktopMode: true, resolved: true });
+
+        renderToolBar();
+
+        expect(
+            screen.getByRole("link", { name: /search history/i }),
+        ).toHaveAttribute("href", "/history");
     });
 });

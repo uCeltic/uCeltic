@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { getSession, logIn, logOut, type AuthUser, type LoginOutcome } from "../api/auth";
+import { useRuntimeStore } from "./runtimeStore";
 
 /**
  * `unknown` until the session probe answers. The UI must not claim "signed out" before
@@ -83,6 +84,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
    * "unknown" — so the gap before the probe lands still shows nothing.
    */
   shouldShowQuestionnaire: () => {
+    if (useRuntimeStore.getState().desktopMode) return false;
     const { status, questionnaireResolved } = get();
     return status !== "unknown" && !questionnaireResolved;
   },

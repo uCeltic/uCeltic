@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRuntimeStore } from "../store/runtimeStore";
 
 /**
  * Dismissed for good once acknowledged — ADR-0005 calls for a persistent, client-side-
@@ -22,9 +23,10 @@ function dismissedBefore(): boolean {
  * visitor lands on first.
  */
 export default function EntryNotice() {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const [dismissed, setDismissed] = useState(dismissedBefore);
 
-  if (dismissed) return null;
+  if (desktopMode || dismissed) return null;
 
   const dismiss = () => {
     try {

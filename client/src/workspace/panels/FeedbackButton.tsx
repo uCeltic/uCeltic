@@ -7,6 +7,7 @@ import {
   type FeedbackCategory,
 } from "../../api/feedback";
 import { logEvent } from "../../api/log";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { buildFeedbackContext } from "./feedbackContext";
 import { inputStyle, labelStyle, primaryBtnStyle } from "./formStyles";
 import { useDismissableDropdown } from "./useDismissableDropdown";
@@ -66,6 +67,7 @@ function CategoryChoice({
  * both of which are one-shot flows that must not be occluded by a permanent fixture.
  */
 export default function FeedbackButton() {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const { open, setOpen, ref } = useDismissableDropdown<HTMLDivElement>();
   const [category, setCategory] = useState<FeedbackCategory>("other");
   const [body, setBody] = useState("");
@@ -119,6 +121,8 @@ export default function FeedbackButton() {
       setSending(false);
     }
   }
+
+  if (desktopMode) return null;
 
   return (
     <div ref={ref} className="fixed bottom-12 right-4 z-40">

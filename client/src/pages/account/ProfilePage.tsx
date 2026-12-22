@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
+import { useRuntimeStore } from "../../store/runtimeStore";
 import { AuthError, changePassword } from "../../api/auth";
 import { fetchProfile, updateDisplayName, ProfileError } from "../../api/profile";
 import AccountShell, { Field, FormError, labelClass, primaryBtn } from "./AccountShell";
@@ -11,6 +12,7 @@ function localPart(email: string): string {
 }
 
 export default function ProfilePage() {
+  const desktopMode = useRuntimeStore((s) => s.desktopMode);
   const status = useAuthStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
 
@@ -27,12 +29,15 @@ export default function ProfilePage() {
   const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
-    if (status !== "authenticated") return;
+    if (desktopMode || status !== "authenticated") return;
     fetchProfile().then((profile) => {
       setDisplayName(profile.display_name);
       setLoaded(true);
     });
-  }, [status]);
+  }, [desktopMode, status]);
+
+  // Desktop mode hides account/password/email settings and routes straight to Search History (#230).
+  if (desktopMode) return <Navigate to="/history" replace />;
 
   // Signed-in only (#66) — the profile page has nothing to show an anonymous visitor.
   if (status === "anonymous") return <Navigate to="/account/login" replace />;
