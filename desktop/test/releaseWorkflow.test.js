@@ -74,9 +74,10 @@ test("desktop-release workflow enforces least-privilege permissions and tag-only
   assert.match(workflow, /^permissions:\r?\n  contents: read$/m);
   assert.doesNotMatch(workflow, /^permissions:\r?\n  contents: write$/m);
 
-  // macOS job targets an Apple Silicon arm64 runner.
+  // macOS job avoids retired macos-14 runner and targets Apple Silicon arm64.
   const macJob = extractJobBlock(workflow, "build-macos");
-  assert.match(macJob, /runs-on:\s*macos-14\b/);
+  assert.doesNotMatch(macJob, /runs-on:\s*macos-14\b/);
+  assert.match(macJob, /runs-on:\s*macos-latest\b/);
 
   // publish-release job requirements.
   const publishJob = extractJobBlock(workflow, "publish-release");
